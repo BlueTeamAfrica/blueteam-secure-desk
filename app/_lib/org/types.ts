@@ -2,6 +2,9 @@ import type { WorkspaceRole } from "@/app/_lib/rbac";
 import type { CaseStatus } from "@/app/_lib/caseWorkspaceModel";
 import type { SidebarViewKey } from "@/app/_lib/caseWorkspaceModel";
 import type { IntegrationConfig } from "@/app/_lib/integrations/types";
+import type { WorkspaceDeskUiLabels } from "@/app/_lib/i18n/deskUi.en";
+
+export type { WorkspaceDeskUiLabels };
 
 export type RoleLabelMap = Record<WorkspaceRole, string>;
 
@@ -377,6 +380,8 @@ export type WorkspaceConfig = {
   board: WorkspaceBoardCopy;
   team: WorkspaceTeamCopy;
   settingsLabels: WorkspaceSettingsLabels;
+  /** Secure Desk shell, pipeline board and case page copy. */
+  deskUi: WorkspaceDeskUiLabels;
   notificationLabels: WorkspaceNotificationLabels;
 };
 
@@ -425,6 +430,7 @@ export type OrgLabels = WorkspaceBranding &
     exportDocxLabels: WorkspaceExportDocxLabels;
     settingsLabels: WorkspaceSettingsLabels;
     notificationLabels: WorkspaceNotificationLabels;
+    deskUi: WorkspaceDeskUiLabels;
     /** Locale-aware editor desk headers. Falls back to WorkspaceConfig.editorDeskHeaders when absent. */
     editorDeskHeaders?: WorkspaceEditorDeskHeaders;
   } &

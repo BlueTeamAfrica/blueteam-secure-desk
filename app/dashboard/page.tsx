@@ -5,26 +5,16 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/app/_components/auth/AuthContext";
 import { defaultDashboardViewForRole, isDashboardQueryViewAllowed } from "@/app/_lib/rbac";
 import { normalizeSidebarView } from "@/app/_lib/caseWorkspaceModel";
-import type { WorkspaceRole } from "@/app/_lib/rbac";
 import { SubmissionsList } from "@/app/(dashboard)/dashboard/SubmissionsList";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
 
-function SubmissionsFallback({ role }: { role: WorkspaceRole | null }) {
+function SubmissionsFallback() {
   const { labels } = useDashboardBranding();
-  const label =
-    role === "reviewer"
-      ? "Opening your desk…"
-      : role === "owner" || role === "admin"
-        ? `Loading the ${labels.runSheet.toLowerCase()}…`
-        : "Loading cases…";
   return (
-    <div className="card" style={{ padding: "32px 24px" }}>
-      <div className="row-between">
-        <div className="spinner" />
-        <span className="muted" style={{ fontSize: 14 }}>
-          {label}
-        </span>
-      </div>
+    <div className="desk-container desk-container--page">
+      <p className="desk-muted" role="status">
+        {labels.deskUi.loadingDesk}
+      </p>
     </div>
   );
 }
@@ -48,7 +38,7 @@ function DashboardContent() {
   }, [pathname, router, searchParams, role, sessionReady]);
 
   return (
-    <Suspense fallback={<SubmissionsFallback role={role} />}>
+    <Suspense fallback={<SubmissionsFallback />}>
       <SubmissionsList sessionReady={sessionReady} role={role} />
     </Suspense>
   );
@@ -57,11 +47,7 @@ function DashboardContent() {
 export default function DashboardPage() {
   return (
     <Suspense
-      fallback={
-        <div className="stack-20">
-          <SubmissionsFallback role={null} />
-        </div>
-      }
+      fallback={<SubmissionsFallback />}
     >
       <DashboardContent />
     </Suspense>

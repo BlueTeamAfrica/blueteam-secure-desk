@@ -57,5 +57,12 @@ export function useLocale(): UseLocaleReturn {
 
   const dir: "ltr" | "rtl" = locale === "ar" ? "rtl" : "ltr";
 
+  // Keep <html lang/dir> in step with the in-app toggle (HtmlLangSync only covers first load
+  // and other tabs). Runs after the stored locale hydrates, so the initial "en" is overwritten.
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = dir;
+  }, [locale, dir]);
+
   return { locale, setLocale, dir };
 }

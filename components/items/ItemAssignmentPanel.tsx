@@ -1,6 +1,6 @@
 "use client";
 
-import { ROLE_LABEL, normalizeWorkspaceRole, type WorkspaceRole } from "@/app/_lib/rbac";
+import { normalizeWorkspaceRole, type WorkspaceRole } from "@/app/_lib/rbac";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
 
 type WorkspaceMemberRow = {
@@ -94,7 +94,7 @@ export function ItemAssignmentPanel({
               return (
                 <option key={m.uid} value={m.uid}>
                   {memberPickerLabel(m)}
-                  {wr ? ` · ${ROLE_LABEL[wr]}` : ""}
+                  {wr ? ` · ${labels.roleLabels[wr]}` : ""}
                 </option>
               );
             })}

@@ -23,6 +23,8 @@ export function applyLocaleToLabels(base: OrgLabels, locale: SupportedLocale | s
     exportDocxLabels: { ...base.exportDocxLabels, ...override.exportDocxLabels },
     settingsLabels: { ...base.settingsLabels, ...override.settingsLabels },
     notificationLabels: { ...base.notificationLabels, ...override.notificationLabels },
+    // Shell / board / case page copy (deskUiAr is a complete set; see deskUi.en.ts).
+    deskUi: { ...base.deskUi, ...override.deskUi },
     workflow: base.workflow,
   };
 }

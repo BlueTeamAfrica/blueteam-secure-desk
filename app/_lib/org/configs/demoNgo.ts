@@ -1,4 +1,5 @@
 import type { WorkspaceActionLabels, WorkspaceConfig, WorkspaceDeskLabels, WorkspaceSettingsLabels } from "@/app/_lib/org/types";
+import { deskUiEn } from "@/app/_lib/i18n/deskUi.en";
 
 /**
  * Demo workspace config (not active by default).
@@ -9,7 +10,7 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
   locale: "en",
   theme: "light",
   branding: {
-    productName: "Blue Team Secure Desk",
+    productName: "Secure Desk",
     workspaceName: "Demo NGO Workspace",
     workspaceShortName: "Demo NGO",
     workspaceType: "Case Desk",
@@ -25,7 +26,7 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
     myQueue: "Your queue",
     analytics: "Analytics",
     settings: "Settings",
-    managingEditorDesk: "Managing Editor Desk",
+    managingEditorDesk: "Editorial desk",
     newsroomOperations: "Operations overview",
     managingEditorDeskSubline: "A quick operational sweep across the room.",
     runSheet: "Run sheet",
@@ -248,7 +249,7 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
       "The full narrative is not included in this export (encrypted payload not available for this role or could not be decrypted on the server). Open the dashboard to review trusted content.",
   },
   chrome: {
-    poweredByPrefix: "Powered by",
+    poweredByPrefix: "",
     editorDeskSidebarTitle: "Editor desk",
     navSectionYourDesk: "Your desk",
     navSectionQueues: "Queues",
@@ -406,6 +407,7 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
     sectionTeamAccessBody:
       "Invitations and role changes will be available here once member management is turned on for your workspace.",
   } satisfies WorkspaceSettingsLabels,
+  deskUi: { ...deskUiEn, workspaceName: "Demo NGO Workspace" },
   notificationLabels: {
     bellAriaLabel: "Notifications",
     emptyState: "No notifications yet",
