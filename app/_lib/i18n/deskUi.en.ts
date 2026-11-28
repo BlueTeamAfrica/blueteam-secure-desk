@@ -1,5 +1,5 @@
 /**
- * English copy for the Secure Desk shell, pipeline board and case page.
+ * English copy for the Secure Desk shell, stories board and case page.
  *
  * Arabic lives in `deskUiAr` (app/_lib/i18n/ar.ts) and is typed against the same
  * keys, so a missing translation is a type error. Placeholders use `{name}` and are
@@ -13,7 +13,7 @@ export const deskUiEn = {
   // ── Masthead ─────────────────────────────────────────────────────────────────
   skipToContent: "Skip to content",
   mainNavAria: "Main",
-  tabPipeline: "Pipeline",
+  tabPipeline: "Stories",
   tabTeam: "Team",
   tabSettings: "Settings",
   languageToggleAria: "Language",
@@ -21,6 +21,11 @@ export const deskUiEn = {
   languageArabic: "العربية",
   accountMenuAria: "Account menu",
   signOut: "Sign out",
+
+  // ── Bell (rendered at display time from notification type + data) ────────────
+  bellAssigned: "You were assigned {id}",
+  bellDesigned: "{id} is designed",
+  bellNewSubmission: "A new story arrived at the desk",
 
   // ── Auth gate ────────────────────────────────────────────────────────────────
   checkingAccess: "Checking your access…",
@@ -45,7 +50,7 @@ export const deskUiEn = {
 
   // ── Board hero ───────────────────────────────────────────────────────────────
   editorialDesk: "Editorial desk",
-  pipelineTitle: "Pipeline",
+  pipelineTitle: "Stories in progress",
   statOpenCases: "open cases",
   statAwaitingAcceptance: "in Submissions awaiting acceptance",
   encryptedChip: "Content is encrypted",
@@ -57,17 +62,18 @@ export const deskUiEn = {
   filterMine: "Assigned to me",
 
   // ── Board columns + cards ────────────────────────────────────────────────────
-  boardAria: "Pipeline board",
+  boardAria: "Stories board",
   columnEmpty: "Nothing at this stage",
   columnCountAria: "{n} cases",
   showMore: "Show {n} more",
   showFewer: "Show fewer",
   acceptToRaw: "Accept → Raw material",
+  /** Compact board-card button; the full wording is its aria-label + tooltip (acceptToRawAria). */
+  acceptShort: "Accept",
+  acceptToRawAria: "Accept → Raw material",
   accepting: "Accepting…",
-  assignLead: "+ Assign lead",
   noLead: "No lead",
   unassigned: "Unassigned",
-  encryptedAria: "Encrypted",
   untitled: "Untitled submission",
   reporterUnknown: "Reporter not set",
   ageToday: "Today",
@@ -75,7 +81,6 @@ export const deskUiEn = {
   ageTwoDays: "2 days ago",
   ageFewDays: "{n} days ago",
   ageManyDays: "{n} days ago",
-  ageAria: "Age: {age}",
   boardEmptyTitle: "No cases yet",
   boardEmptyBody: "New submissions from reporters will appear in the first column.",
 
@@ -85,11 +90,11 @@ export const deskUiEn = {
   moveTo: "Move to",
   moveButton: "Move",
   moving: "Moving…",
-  stepTrackerAria: "Pipeline progress",
+  stepTrackerAria: "Story stages",
   stepCurrent: "current stage",
   caseNotFoundTitle: "Case not available",
   caseNotFoundBody: "This case could not be found. It may have been removed, or the link is wrong.",
-  backToPipeline: "Back to the pipeline",
+  backToPipeline: "Back to stories",
 
   // ── Case page: main column ───────────────────────────────────────────────────
   fromReporter: "From the reporter",

@@ -19,32 +19,36 @@ function toIso(v: unknown): string | null {
   return null;
 }
 
-async function fetchAuditEvents(db: Firestore, submissionId: string) {
-  // Primary query: filter by submissionId and order by createdAt (best UX).
-  // This can fail in some environments if the required composite index is missing.
-  try {
-    return await db
-      .collection("submissionAudit")
-      .where("submissionId", "==", submissionId)
-      .orderBy("createdAt", "desc")
-      .limit(50)
-      .get();
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    const looksLikeIndexError =
-      msg.includes("FAILED_PRECONDITION") ||
-      msg.toLowerCase().includes("requires an index") ||
-      msg.toLowerCase().includes("create index");
-    if (!looksLikeIndexError) throw e;
+/**
+ * Actions that count as real changes to a case. Access events (decrypt = opening the filing,
+ * download_attachment) and export/delete events are filtered out here, on the server, so the
+ * 50-event limit applies to history only — the board writes a decrypt event for every case on
+ * every load, which used to crowd real changes out.
+ */
+const HISTORY_ACTIONS = [
+  "update_case_status",
+  "mark_in_review",
+  "mark_verified",
+  "assign_owner",
+  "update_priority",
+  "update_due_date",
+  "save_reviewer_note",
+] as const;
 
-    // Fallback: no orderBy. Still returns recent-ish docs if writes were roughly sequential.
-    // Most importantly: keeps the Desk Log from hard-failing when indexes aren't configured yet.
-    return await db
-      .collection("submissionAudit")
-      .where("submissionId", "==", submissionId)
-      .limit(50)
-      .get();
-  }
+/**
+ * Newest first, at most 50, real changes only. Needs the composite index
+ * submissionAudit(submissionId ASC, action ASC, createdAt DESC) — see firestore.indexes.json.
+ * There is deliberately no unordered fallback: while the index builds (or if it is missing)
+ * the query throws, the error is logged below and the client hides the history section.
+ */
+async function fetchAuditEvents(db: Firestore, submissionId: string) {
+  return await db
+    .collection("submissionAudit")
+    .where("submissionId", "==", submissionId)
+    .where("action", "in", [...HISTORY_ACTIONS])
+    .orderBy("createdAt", "desc")
+    .limit(50)
+    .get();
 }
 
 export async function GET(request: NextRequest, context: RouteParams) {

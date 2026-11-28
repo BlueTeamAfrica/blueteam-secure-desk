@@ -122,9 +122,27 @@ html[lang="ar"],
   text-decoration: none;
   min-width: 0;
 }
-.mast-brand-icon {
-  color: var(--signal);
+/* Client logo: raster artwork on an opaque white background (black parts would vanish on ink),
+   so it sits on a small white rounded plate. The plate keeps the image's own proportions. */
+.brand-plate {
   display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 0 2px;
+  line-height: 0;
+  flex: 0 0 auto;
+}
+.brand-client-logo {
+  display: block;
+  block-size: 34px;
+  inline-size: auto;
+}
+.brand-product-icon {
+  display: block;
+  inline-size: 24px;
+  block-size: 24px;
+  flex: 0 0 auto;
 }
 .mast-brand-name {
   font-family: var(--font-poppins), sans-serif;
@@ -135,17 +153,9 @@ html[lang="ar"],
 }
 .mast-brand-divider {
   inline-size: 1px;
-  block-size: 22px;
+  block-size: 26px;
   background: rgba(199, 206, 218, 0.4);
 }
-.mast-brand-workspace {
-  color: var(--mast-muted);
-  font-size: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .mast-tabs {
   display: flex;
   align-items: stretch;
@@ -640,8 +650,11 @@ html[lang="ar"],
 
 .board-col-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  min-block-size: 44px;
+  box-sizing: border-box;
+  gap: 4px 6px;
   padding: 6px 4px 10px;
   margin-block-end: 12px;
   border-block-end: 2px solid var(--line-strong);
@@ -654,8 +667,8 @@ html[lang="ar"],
 }
 
 .step-badge {
-  inline-size: 26px;
-  block-size: 26px;
+  inline-size: 24px;
+  block-size: 24px;
   flex: 0 0 auto;
   border-radius: 999px;
   display: inline-flex;
@@ -680,20 +693,24 @@ html[lang="ar"],
 
 .board-col-name {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  flex: 1;
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  /* Never truncate or split a word: the name wraps between words (two lines at most for the
+     current labels) and is never narrower than its longest word. If the count pill no longer
+     fits beside it, the header wraps and the pill moves to the next line. */
+  flex: 1 1 0;
+  min-inline-size: min-content;
+  white-space: normal;
+  overflow-wrap: normal;
 }
 [lang="ar"] .board-col-name {
   font-size: 17px;
 }
 .board-col-count {
-  min-inline-size: 26px;
-  padding: 1px 8px;
+  flex: 0 0 auto;
+  min-inline-size: 22px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-1);
   border: 1px solid var(--line);
@@ -727,7 +744,7 @@ html[lang="ar"],
 .board-col-cards {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .board-col-more {
@@ -739,7 +756,8 @@ html[lang="ar"],
   font-size: 14px;
   font-weight: 600;
   border-radius: var(--radius-control);
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 6px 10px;
   cursor: pointer;
 }
 .board-col-more:hover {
@@ -750,7 +768,7 @@ html[lang="ar"],
   max-inline-size: 640px;
 }
 
-/* ── Board card ──────────────────────────────────────────────────────────── */
+/* ── Board card (compact) ───────────────────────────────────────────────── */
 
 .bcard {
   position: relative;
@@ -758,47 +776,27 @@ html[lang="ar"],
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-subtle);
-  padding: 12px 12px 10px;
+  padding: 9px 11px 6px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 3px;
 }
 .board-col--designed .bcard {
   border-inline-start: 3px solid var(--designed-rule);
-}
-
-.bcard-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text-3);
-}
-.bcard-ref {
-  font-family: var(--font-poppins), sans-serif;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  letter-spacing: 0.03em;
-}
-.bcard-lock {
-  display: inline-flex;
 }
 
 .bcard-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  line-height: 1.4;
-}
-[lang="ar"] .bcard-title {
-  font-size: 17px;
-  line-height: 1.5;
+  line-height: 1.35;
 }
 .bcard-title-link {
   color: var(--text-1);
   text-decoration: none;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -808,73 +806,82 @@ html[lang="ar"],
   text-underline-offset: 3px;
 }
 
-.bcard-reporter,
-.bcard-lead {
+/* One line: the reporter name truncates with an ellipsis; the separator and age never do.
+   Flex items also isolate each part so mixed Arabic/Latin text keeps its order. */
+.bcard-meta {
+  margin: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 4px;
   min-inline-size: 0;
-  color: var(--text-2);
-  font-size: 14px;
-}
-.bcard-reporter-name,
-.bcard-lead-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--text-3);
+  font-size: 13px;
   white-space: nowrap;
 }
-.bcard-lead-name {
-  color: var(--text-1);
-  font-weight: 500;
+.bcard-meta > * {
+  flex: 0 0 auto;
+}
+.bcard-meta > .bcard-reporter-name {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bcard-age.is-stale {
+  color: var(--amber);
+  font-weight: 600;
 }
 
 .bcard-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-block-start: 8px;
+  min-block-size: 40px;
+  margin-block-start: 3px;
   border-block-start: 1px solid var(--line);
 }
-.bcard-footer .desk-btn--block {
-  min-height: 38px;
-  font-size: 14px;
-}
-
-.bcard-assign {
-  display: inline-flex;
+.bcard-lead {
+  display: flex;
   align-items: center;
-  min-height: 30px;
-  padding: 2px 10px;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: var(--radius-control);
-  color: var(--text-2);
-  text-decoration: none;
+  gap: 8px;
+  min-inline-size: 0;
   font-size: 14px;
-  font-weight: 500;
 }
-.bcard-assign:hover {
-  border-color: var(--text-3);
+.bcard-lead-name {
   color: var(--text-1);
-}
-.bcard-nolead {
-  color: var(--text-3);
-  font-size: 14px;
-}
-
-.bcard-age {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  margin-inline-start: auto;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bcard-age.is-stale {
+
+/* "No lead": small amber text button that opens the existing assign flow (≥40px tall target). */
+.bcard-nolead-btn {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 40px;
+  padding-inline: 2px;
   color: var(--amber);
+  font-size: 14px;
   font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(180, 83, 9, 0.35);
+  text-underline-offset: 4px;
+}
+.bcard-nolead-btn:hover {
+  text-decoration-color: currentColor;
+}
+.bcard-nolead {
+  color: var(--amber);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Compact one-line Accept (Submissions column); full wording is in aria-label + title. */
+.desk-btn--compact {
+  min-height: 40px;
+  padding: 4px 18px;
+  font-size: 14px;
+  margin-block: 4px 2px;
 }
 
 /* ── Case page header ────────────────────────────────────────────────────── */
@@ -1380,12 +1387,12 @@ html[lang="ar"],
 
 /* ── Arabic type scale (see note at the top) ─────────────────────────────── */
 
-[lang="ar"] :is(.bcard-reporter, .bcard-lead, .bcard-assign, .bcard-nolead, .attach-meta, .attach-error,
+[lang="ar"] :is(.bcard-meta, .bcard-lead, .bcard-nolead, .bcard-nolead-btn, .attach-meta, .attach-error,
   .history-meta, .note-status, .side-label, .kv dt, .field-hint, .crumbs ol, .move-label, .step,
   .board-col-more, .desk-alert, .desk-btn--small, .mast-account-name) {
   font-size: 16px;
 }
-[lang="ar"] :is(.desk-muted, .case-meta, .hero-kicker, .mast-tab, .filter-chip, .mast-brand-workspace,
+[lang="ar"] :is(.desk-muted, .case-meta, .hero-kicker, .mast-tab, .filter-chip,
   .desk-select, .desk-input, .desk-textarea, .desk-btn, .note-text, .kv dd, .side-value, .side-lead-name,
   .history-what, .team-name) {
   font-size: 17px;
@@ -1394,7 +1401,8 @@ html[lang="ar"],
   font-size: 21px;
 }
 [lang="ar"] .bcard-title {
-  font-size: 18px;
+  font-size: 17px;
+  line-height: 1.45;
 }
 [lang="ar"] .board-col-name {
   font-size: 18px;
@@ -1414,12 +1422,6 @@ html[lang="ar"],
 @media (max-width: 1100px) {
   .case-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .mast-brand-workspace {
-    display: none;
-  }
-  .mast-brand-divider {
-    display: none;
   }
 }
 

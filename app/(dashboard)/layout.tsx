@@ -4,7 +4,7 @@ import { Suspense, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CaseQueueProvider } from "@/app/_components/dashboard/CaseQueueContext";
 import { useAuth } from "@/app/_components/auth/AuthContext";
-import { Masthead, ShieldIcon, deskBasePathFor } from "@/app/_components/dashboard/Masthead";
+import { BrandPair, Masthead, deskBasePathFor } from "@/app/_components/dashboard/Masthead";
 import { WorkspaceBrandingProvider, useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
 
 function MastheadFallback() {
@@ -13,14 +13,7 @@ function MastheadFallback() {
     <header className="masthead">
       <div className="masthead-bar">
         <span className="mast-brand">
-          <span className="mast-brand-icon">
-            <ShieldIcon />
-          </span>
-          <span className="mast-brand-name" lang="en" dir="ltr">
-            {labels.deskUi.productName}
-          </span>
-          <span className="mast-brand-divider" aria-hidden="true" />
-          <span className="mast-brand-workspace">{labels.deskUi.workspaceName}</span>
+          <BrandPair productName={labels.deskUi.productName} workspaceName={labels.deskUi.workspaceName} />
         </span>
       </div>
     </header>

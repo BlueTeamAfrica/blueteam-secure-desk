@@ -22,7 +22,7 @@ const branding: WorkspaceBranding = {
   workspaceType: "Editorial desk",
   dashboardTitle: "Secure Desk",
   productOwner: "Blue Team Africa",
-  workspaceLogoPath: "/editorial/sf1.png",
+  workspaceLogoPath: "/brand/facts-logo.svg",
 };
 
 const labels: WorkspaceCoreLabels = {

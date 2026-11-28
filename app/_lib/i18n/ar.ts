@@ -41,7 +41,7 @@ const actionLabels: WorkspaceActionLabels = {
   exportingDocx: "جارٍ التحضير…",
   exportOneDrive: "تصدير ← إرسال إلى OneDrive",
   applyStageChange: "تطبيق تغيير المرحلة",
-  updateStatus: "تحديث الحالة",
+  updateStatus: "تحديث المرحلة",
   saveTriageNote: "حفظ ملاحظة الفرز",
   saveDeskNote: "حفظ ملاحظة المكتب",
   saveNewsroomNote: "حفظ ملاحظة غرفة الأخبار",
@@ -68,9 +68,9 @@ const actionLabels: WorkspaceActionLabels = {
   deleteConfirmBody:
     "يؤدي هذا إلى حذف التقرير نهائياً من غرفة الأخبار عبر حذف مستند التقديم من Firestore. سيفقد أي شخص يشاهد هذا السجل حق الوصول. لا يمكن التراجع عن هذا الإجراء.",
   assignPanelTitleDesk: "تعيين قائد التحرير",
-  assignPanelTitleDefault: "تعيين مالك الحالة",
+  assignPanelTitleDefault: "تعيين مسؤول المادة",
   assignPanelHintDesk: "اختر من سيتولى التحرير. ستظهر هذه المادة على طاولته فور الحفظ.",
-  assignPanelHintDefault: "اختر عضواً من مساحة العمل. يُحدَّث الإسناد في Firestore؛ يرى المراجعون الحالة عند تعيينهم مالكاً لها.",
+  assignPanelHintDefault: "اختر عضواً من مساحة العمل. يُحدَّث الإسناد في Firestore؛ يرى المحررون المادة عند تعيينهم مسؤولين عنها.",
   assignPanelLoadingMembers: "جارٍ تحميل الأعضاء…",
   assignPanelLabelDesk: "القائد",
   assignPanelLabelDefault: "إسناد إلى",
@@ -103,11 +103,11 @@ const detailSectionLabels: WorkspaceDetailSectionLabels = {
     "خاصة بموظفي هذا الفضاء — لا تظهر للشخص الذي قدّم التقرير.",
   detailMetaTitleEditor: "ملف القصة",
   detailMetaTitleManagingEditor: "الملف والتوجيه",
-  detailMetaTitleDefault: "تفاصيل الحالة",
+  detailMetaTitleDefault: "تفاصيل المادة",
   detailMetaSubmitted: "قُدِّم",
   detailMetaUpdated: "حُدِّث",
   detailMetaDeskLine: "خط المكتب",
-  detailMetaWorkflowStatus: "حالة سير العمل",
+  detailMetaWorkflowStatus: "مرحلة سير العمل",
   detailMetaHowItArrived: "كيف وصل",
   detailMetaSourceChannel: "قناة المصدر",
   detailActionsTitleEditor: "الخطوات التالية",
@@ -159,7 +159,7 @@ const detailSectionLabels: WorkspaceDetailSectionLabels = {
 
 const exportDocxLabels: WorkspaceExportDocxLabels = {
   filedBy: "قدّمه",
-  status: "الحالة",
+  status: "المرحلة",
   attachments: "المرفقات",
   generatedByPrefix: "صدر بواسطة",
   sectionMetadata: "البيانات الوصفية",
@@ -288,7 +288,7 @@ const settingsLabels: WorkspaceSettingsLabels = {
   sectionIntegrationsBody: "اربط أدوات غرفة الأخبار لتبسيط عمليات التصدير.",
   oneDriveConnect: "ربط OneDrive",
   oneDriveReconnect: "إعادة ربط OneDrive",
-  oneDriveCheckingStatus: "جارٍ التحقق من الحالة…",
+  oneDriveCheckingStatus: "جارٍ التحقق من الاتصال…",
   oneDriveConnected: "مرتبط",
   oneDriveNotConnected: "غير مرتبط",
   oneDriveDiagHint: "إذا لم تعمل المزامنة، شغّل التشخيص لمعرفة المشكلة بدقة.",
@@ -308,7 +308,7 @@ export const deskUiAr: WorkspaceDeskUiLabels = {
 
   skipToContent: "تخطَّ إلى المحتوى",
   mainNavAria: "التنقل الرئيسي",
-  tabPipeline: "المسار",
+  tabPipeline: "المواد",
   tabTeam: "الفريق",
   tabSettings: "الإعدادات",
   languageToggleAria: "اللغة",
@@ -316,6 +316,10 @@ export const deskUiAr: WorkspaceDeskUiLabels = {
   languageArabic: "العربية",
   accountMenuAria: "قائمة الحساب",
   signOut: "تسجيل الخروج",
+
+  bellAssigned: "أُسندت إليك المادة {id}",
+  bellDesigned: "اكتمل تصميم المادة {id}",
+  bellNewSubmission: "وصلت مادة جديدة إلى المكتب",
 
   checkingAccess: "جارٍ التحقق من صلاحيتك…",
   signingYouIn: "جارٍ تسجيل دخولك…",
@@ -337,7 +341,7 @@ export const deskUiAr: WorkspaceDeskUiLabels = {
   loading: "جارٍ التحميل…",
 
   editorialDesk: "مكتب التحرير",
-  pipelineTitle: "مسار المواد",
+  pipelineTitle: "المواد قيد العمل",
   statOpenCases: "مادة مفتوحة",
   statAwaitingAcceptance: "في التقديم بانتظار القبول",
   encryptedChip: "محتوى المواد مشفّر",
@@ -347,17 +351,17 @@ export const deskUiAr: WorkspaceDeskUiLabels = {
   filterNeedsLead: "بلا محرر",
   filterMine: "المسندة إليّ",
 
-  boardAria: "لوحة المسار",
+  boardAria: "لوحة المواد",
   columnEmpty: "لا مواد في هذه المرحلة",
   columnCountAria: "{n} مواد",
   showMore: "عرض {n} أخرى",
   showFewer: "عرض أقل",
   acceptToRaw: "قبول ← مواد خام",
+  acceptShort: "قبول",
+  acceptToRawAria: "قبول ← مواد خام",
   accepting: "جارٍ القبول…",
-  assignLead: "+ عيّن محرراً",
   noLead: "بلا محرر",
   unassigned: "غير مُسندة",
-  encryptedAria: "مشفّر",
   untitled: "مادة بلا عنوان",
   reporterUnknown: "المراسل غير محدد",
   ageToday: "اليوم",
@@ -365,20 +369,19 @@ export const deskUiAr: WorkspaceDeskUiLabels = {
   ageTwoDays: "منذ يومين",
   ageFewDays: "منذ {n} أيام",
   ageManyDays: "منذ {n} يوماً",
-  ageAria: "العمر: {age}",
   boardEmptyTitle: "لا مواد بعد",
   boardEmptyBody: "ستظهر المواد الجديدة من المراسلين في العمود الأول.",
 
-  breadcrumbAria: "مسار التنقل",
+  breadcrumbAria: "شريط التنقل",
   lastUpdated: "آخر تحديث",
   moveTo: "نقل إلى",
   moveButton: "نقل",
   moving: "جارٍ النقل…",
-  stepTrackerAria: "مراحل المسار",
+  stepTrackerAria: "مراحل المادة",
   stepCurrent: "المرحلة الحالية",
   caseNotFoundTitle: "المادة غير متاحة",
   caseNotFoundBody: "تعذّر العثور على هذه المادة. ربما حُذفت أو أن الرابط غير صحيح.",
-  backToPipeline: "العودة إلى المسار",
+  backToPipeline: "العودة إلى المواد",
 
   fromReporter: "من المراسل",
   titleAsFiled: "العنوان كما أرسله المراسل",
@@ -552,12 +555,12 @@ export const arLabels: Partial<OrgLabels> = {
   teamNavManagingEditor: "قائمة الفريق",
   teamNavDefault: "الفريق",
   sidebarSuspenseFallbackBadge: "SR",
-  sidebarSuspenseFallbackSubtitle: "إدارة الحالات",
+  sidebarSuspenseFallbackSubtitle: "إدارة المواد",
   editorDeskHeaderSuspenseTitle: "مكتب التحرير",
   editorDeskHeaderSuspenseSubtitle: "اعمل بوضوح وحرّك الملفات إلى الأمام.",
   intakeTopbarTitle: "مكتب الأخبار",
   intakeTopbarSubtitle:
-    "وجّه النصائح، احتفظ بالمسار واضحاً، حرّك العمل إلى الأمام.",
+    "وجّه النصائح، أبقِ العمل منظّماً، حرّك المواد إلى الأمام.",
 
   // ── Detail inspector ─────────────────────────────────────────────────────────
   detailRoomSnapshotTitle: "لقطة",
@@ -579,7 +582,7 @@ export const arLabels: Partial<OrgLabels> = {
   emptyPanelBodyManagingEditor:
     "اللوحة حية. افتح أي بطاقة لتحريك الملكية وتغيير المراحل أو قراءة ما وصل من الميدان.",
   emptyPanelBodyDefault:
-    "اضغط على بطاقة لقراءة ما وصل والتنسيق مع الفريق والحفاظ على المسار واضحاً.",
+    "اضغط على بطاقة لقراءة ما وصل والتنسيق مع الفريق وإبقاء العمل منظّماً.",
 
   // ── Run sheet ────────────────────────────────────────────────────────────────
   runSheetAriaLabel: "ورقة عمل غرفة الأخبار",
@@ -592,7 +595,7 @@ export const arLabels: Partial<OrgLabels> = {
   meResolvedStillOpenHint: "جاهزة للأرشفة أو الحفظ",
   meWhereItStacksTitle: "أين يتراكم (قيد التنفيذ)",
   meBottleneckBalancedCopy: "لا توجد مرحلة واحدة تحمل أكثر من غيرها الآن.",
-  meAssignmentStatusAriaLabel: "حالة الإسناد",
+  meAssignmentStatusAriaLabel: "وضع الإسناد",
   meAllClaimedMessage: "كل تقديم قيد التنفيذ لديه شخص مسند إليه.",
   meUnclaimedOverflowSuffix:
     " أخرى قيد التنفيذ لا تزال تحتاج من يتولاها — تصفح التقارير النشطة أو المواد الخام في القائمة.",
@@ -600,7 +603,7 @@ export const arLabels: Partial<OrgLabels> = {
   // ── Board / case list ────────────────────────────────────────────────────────
   emptyNoCasesTitleEditor: "لا يوجد شيء على مكتبك بعد",
   emptyNoCasesTitleManagingEditor: "الخط هادئ",
-  emptyNoCasesTitleDefault: "لا توجد حالات بعد",
+  emptyNoCasesTitleDefault: "لا توجد مواد بعد",
   emptyNoCasesBodyEditor:
     "عندما يُسند المكتب تقديماً إليك، سيظهر هنا. تحقق مجدداً بعد جولة التوجيه القادمة.",
   emptyNoCasesBodyManagingEditor:
@@ -611,11 +614,11 @@ export const arLabels: Partial<OrgLabels> = {
   emptyReviewerNothingAssignedBody:
     "تظهر قائمتك فقط التقديمات التي أنت القائد فيها. إذا توقعت عملاً هنا، اطلب من المكتب تأكيد الإسناد — قد يكون لا يزال في مرحلة التوجيه.",
   intakeEmptyTitle: "لا يوجد شيء في الفرز",
-  intakeEmptyBeforeStates: "يرى الاستقبال فقط التقارير في حالة ",
+  intakeEmptyBeforeStates: "يرى الاستقبال فقط التقارير في مرحلة ",
   intakeEmptyStateNewLabel: "تقديم",
   intakeEmptyOrWord: " أو ",
   intakeEmptyStateTriageLabel: "مواد خام",
-  intakeEmptyAfterStates: ". عند وصول التقديمات في هذه الحالات، ستظهر هنا.",
+  intakeEmptyAfterStates: ". عند وصول التقديمات في هذه المراحل، ستظهر هنا.",
   viewEmptyMyQueueTitle: "لا يوجد شيء مُسند إليك الآن.",
   viewEmptyMyQueueBody: "عندما تُعيَّن قائداً على تقرير، سيظهر هنا لوصول سريع.",
   viewEmptyAssignedWorkTitle: "لا يوجد عمل مُسند الآن.",
@@ -623,7 +626,7 @@ export const arLabels: Partial<OrgLabels> = {
   viewEmptyNeedsLeadTitle: "لا توجد عناصر تحتاج قائداً الآن.",
   viewEmptyNeedsLeadBody: "عناصر غير مُسندة تنتظر التكليف.",
   viewEmptyWithLeadBody: "العمل المُسند سيظهر هنا بمجرد تعيين قائد.",
-  viewEmptyResolvedBody: "عندما يُحفظ العمل بحالة منتهية، سيظهر هنا.",
+  viewEmptyResolvedBody: "عندما يصل العمل إلى مرحلة نهائية، سيظهر هنا.",
   viewEmptyArchiveBody: "عندما يُؤرشف العمل، سيظهر هنا.",
   viewEmptyActiveReportsBody:
     "انتقل إلى قائمة أخرى على اليسار أو انتظر تقديمات جديدة — ورقة العمل أعلاه تعكس الغرفة كاملة.",
@@ -631,17 +634,17 @@ export const arLabels: Partial<OrgLabels> = {
   viewEmptyDefaultTitle: "لا يوجد شيء في هذه القائمة",
   viewEmptyDefaultBody: "جرّب تبويباً آخر، أو تابع عندما تتقدم التقارير في المراحل.",
   stageColumnTitleDesk: "أين وصل",
-  stageColumnTitleDefault: "حالة التقرير",
+  stageColumnTitleDefault: "مرحلة المادة",
   leadColumnTitleDesk: "من يتولاه",
   leadColumnTitleDefault: "المسؤول",
   cardOpenLabel: "فتح",
   cardAssignLabel: "إسناد",
-  loadingSession: "ستُحمَّل الحالات عند اكتمال جلسة العمل.",
+  loadingSession: "ستُحمَّل المواد عند اكتمال جلسة العمل.",
   loadingRole: "تعذّر تحميل دور مساحة العمل.",
   openingAnalytics: "جارٍ فتح التحليلات…",
   redirectingAnalytics: "جارٍ التحويل إلى مساحتك…",
   analyticsTitle: "تحليلات مساحة العمل",
-  analyticsDesc: "وصول للقراءة فقط: مقاييس ملخصة. قوائم الحالات والملفات الكاملة وإجراءات الكتابة مخفية لهذا الدور.",
+  analyticsDesc: "وصول للقراءة فقط: مقاييس ملخصة. قوائم المواد والملفات الكاملة وإجراءات الكتابة مخفية لهذا الدور.",
   errorSomethingWentWrong: "حدث خطأ ما",
 
   // ── Team page ────────────────────────────────────────────────────────────────

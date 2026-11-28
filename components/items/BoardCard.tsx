@@ -4,14 +4,17 @@ import Link from "next/link";
 import type { WorkspaceCase } from "@/app/_lib/caseWorkspaceModel";
 import type { DecryptedFilingReadout } from "@/app/_lib/decryptedSubmissionReadout";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
-import { daysSince, fillTemplate, formatAge, nameInitial } from "@/app/_lib/i18n/format";
+import { daysSince, formatAge, nameInitial } from "@/app/_lib/i18n/format";
 import { caseText, leadName } from "@/components/items/caseText";
-import { ClockIcon, LockIcon } from "@/components/items/DeskIcons";
 
 /** Cases older than this many days show their age in amber. */
 export const STALE_AFTER_DAYS = 7;
 
-/** Pipeline board card. Pure display: actions are passed in by the board. */
+/**
+ * Compact board card: title, one muted "reporter · age" line, and a footer with either the lead,
+ * a "No lead" action, or (in Submissions) a one-word Accept button. The case ID lives on the case
+ * page and in the title link's tooltip; encryption is stated once in the masthead chip.
+ */
 export function BoardCard({
   item,
   filing,
@@ -39,44 +42,39 @@ export function BoardCard({
   const age = days === null ? null : formatAge(days, ui, locale);
   const stale = days !== null && days > STALE_AFTER_DAYS;
   const lead = leadName(item);
-  const isIncoming = item.status === "incoming";
+  const showAccept = item.status === "incoming" && canAccept;
 
   return (
     <article className="bcard">
-      <div className="bcard-top">
-        <span className="bcard-ref" dir="ltr" lang="en">
-          {t.ref}
-        </span>
-        <span className="bcard-lock" title={ui.encryptedAria}>
-          <LockIcon />
-          <span className="sr-only">{ui.encryptedAria}</span>
-        </span>
-      </div>
-
       <h3 className="bcard-title">
-        <Link href={caseHref} className="bcard-title-link" dir="auto">
+        <Link href={caseHref} className="bcard-title-link" dir="auto" title={t.ref}>
           {t.title}
         </Link>
       </h3>
 
-      <div className="bcard-reporter">
-        <span className="desk-avatar desk-avatar--sm" aria-hidden="true">
-          {t.reporterIsPlaceholder ? "?" : nameInitial(t.reporter)}
-        </span>
+      <p className="bcard-meta">
         <span className="bcard-reporter-name" dir="auto">
           {t.reporter}
         </span>
-      </div>
+        {age ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className={`bcard-age${stale ? " is-stale" : ""}`}>{age}</span>
+          </>
+        ) : null}
+      </p>
 
       <div className="bcard-footer">
-        {isIncoming && canAccept ? (
+        {showAccept ? (
           <button
             type="button"
-            className="desk-btn desk-btn--ink desk-btn--block"
+            className="desk-btn desk-btn--ink desk-btn--compact"
             disabled={acceptDisabled}
+            aria-label={accepting ? ui.accepting : ui.acceptToRawAria}
+            title={ui.acceptToRawAria}
             onClick={onAccept}
           >
-            {accepting ? ui.accepting : ui.acceptToRaw}
+            {accepting ? ui.accepting : ui.acceptShort}
           </button>
         ) : lead ? (
           <span className="bcard-lead">
@@ -87,23 +85,13 @@ export function BoardCard({
               {lead}
             </span>
           </span>
-        ) : !isIncoming && assignHref ? (
-          <Link href={assignHref} className="bcard-assign">
-            {ui.assignLead}
+        ) : assignHref ? (
+          <Link href={assignHref} className="bcard-nolead-btn">
+            {ui.noLead}
           </Link>
-        ) : !isIncoming ? (
+        ) : (
           <span className="bcard-nolead">{ui.noLead}</span>
-        ) : null}
-
-        {age ? (
-          <span
-            className={`bcard-age${stale ? " is-stale" : ""}`}
-            aria-label={fillTemplate(ui.ageAria, { age })}
-          >
-            <ClockIcon />
-            <span aria-hidden="true">{age}</span>
-          </span>
-        ) : null}
+        )}
       </div>
     </article>
   );

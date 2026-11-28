@@ -4,7 +4,7 @@ import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getFirebaseAuth, signInWithEmailAndPassword } from "@/app/_lib/firebase/auth";
 import { useAuth } from "@/app/_components/auth/AuthContext";
-import { ShieldIcon } from "@/app/_components/dashboard/Masthead";
+import { BrandPair } from "@/app/_components/dashboard/Masthead";
 import { getOrgLabels } from "@/app/_lib/org/getOrgLabels";
 import { applyLocaleToLabels, useLocale } from "@/app/_lib/i18n/useLocale";
 
@@ -18,14 +18,7 @@ function useLoginCopy() {
 function AuthBrand({ productName, workspaceName }: { productName: string; workspaceName: string }) {
   return (
     <div className="auth-brand">
-      <span className="mast-brand-icon">
-        <ShieldIcon />
-      </span>
-      <span className="mast-brand-name" lang="en" dir="ltr">
-        {productName}
-      </span>
-      <span className="mast-brand-divider" aria-hidden="true" />
-      <span className="mast-brand-workspace">{workspaceName}</span>
+      <BrandPair productName={productName} workspaceName={workspaceName} />
     </div>
   );
 }

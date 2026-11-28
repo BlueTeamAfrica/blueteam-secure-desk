@@ -9,20 +9,36 @@ import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrand
 import { mayAccessSettingsInUi, mayAccessTeamInUi } from "@/app/_lib/rbac";
 import type { SupportedLocale } from "@/app/_lib/i18n/useLocale";
 import { nameFromEmail, nameInitial } from "@/app/_lib/i18n/format";
+import { getWorkspaceConfig } from "@/app/_lib/org/getWorkspaceConfig";
 
 export function deskBasePathFor(pathname: string): string {
   return pathname.startsWith("/sudanfacts") ? "/sudanfacts" : "/dashboard";
 }
 
-export function ShieldIcon({ size = 22 }: { size?: number }) {
+/** Our product icon, shown next to the "Secure Desk" wordmark. */
+export const PRODUCT_ICON_PATH = "/brand/blueteamafrica-icon.png";
+
+/**
+ * Brand pair for the ink masthead and the login bar: client logo → divider → our icon + "Secure Desk".
+ * Both logos are plain <img> files (the client SVG is never inlined). The client logo is a raster
+ * image with an opaque white background, so it sits on a small white rounded plate.
+ * The tenant logo path is read from the static workspace config, not the Firestore branding doc.
+ */
+export function BrandPair({ productName, workspaceName }: { productName: string; workspaceName: string }) {
+  const clientLogo = getWorkspaceConfig().branding.workspaceLogoPath;
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 2.5 4.5 5.4v5.9c0 4.6 3.1 8.7 7.5 10.2 4.4-1.5 7.5-5.6 7.5-10.2V5.4L12 2.5z"
-        fill="currentColor"
-      />
-      <path d="m8.6 12.2 2.4 2.4 4.5-4.6" stroke="var(--ink)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <>
+      <span className="brand-plate">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={clientLogo} alt={workspaceName} className="brand-client-logo" height={34} />
+      </span>
+      <span className="mast-brand-divider" aria-hidden="true" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={PRODUCT_ICON_PATH} alt="" className="brand-product-icon" width={24} height={24} />
+      <span className="mast-brand-name" lang="en" dir="ltr">
+        {productName}
+      </span>
+    </>
   );
 }
 
@@ -146,14 +162,7 @@ export function Masthead() {
     <header className="masthead">
       <div className="masthead-bar">
         <Link href={basePath} className="mast-brand">
-          <span className="mast-brand-icon">
-            <ShieldIcon />
-          </span>
-          <span className="mast-brand-name" lang="en" dir="ltr">
-            {ui.productName}
-          </span>
-          <span className="mast-brand-divider" aria-hidden="true" />
-          <span className="mast-brand-workspace">{ui.workspaceName}</span>
+          <BrandPair productName={ui.productName} workspaceName={ui.workspaceName} />
         </Link>
 
         <nav className="mast-tabs" aria-label={ui.mainNavAria}>
