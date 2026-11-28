@@ -457,9 +457,10 @@ export const arLabels: Partial<OrgLabels> = {
   teamPageIntro:
     "صورة بسيطة عمّن في هذا الفضاء اليوم. ستصل الدعوات وتحرير القائمة في مرحلة لاحقة.",
   teamYouLabel: "أنت",
-  teamColleaguesLabel: "الزملاء (معاينة)",
-  teamColleaguesCountNote:
-    "ستعكس الأعداد الإسنادات الحية عند تخزين حقل المالك على كل حالة. إدارة الأعضاء والدعوات غير متاحة في هذا الإصدار.",
+  teamColleaguesLabel: "أعضاء الفريق",
+  teamColleaguesCountNote: "إدارة الأعضاء والدعوات غير متاحة في هذا الإصدار.",
+  teamEmptyState: "لا يوجد أعضاء لعرضهم بعد",
+  teamMembersLoading: "جارٍ تحميل أعضاء الفريق…",
 
   // ── Nested label group replacements ─────────────────────────────────────────
   deskLabels,

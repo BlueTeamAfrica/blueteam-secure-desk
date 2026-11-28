@@ -326,6 +326,9 @@ export type WorkspaceTeamCopy = {
   teamYouLabel: string;
   teamColleaguesLabel: string;
   teamColleaguesCountNote: string;
+  /** Shown when the workspace member list loads but has no other members. */
+  teamEmptyState: string;
+  teamMembersLoading: string;
 };
 
 export type WorkspaceSettingsLabels = {

@@ -374,9 +374,10 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
     teamPageIntro:
       "A simple picture of who is in this workspace today. Invitations and roster editing will arrive in a later phase.",
     teamYouLabel: "You",
-    teamColleaguesLabel: "Colleagues (preview)",
-    teamColleaguesCountNote:
-      "Counts will reflect live assignments once owner fields are stored on each case. Member management and invitations are not available in this release.",
+    teamColleaguesLabel: "Team members",
+    teamColleaguesCountNote: "Member management and invitations are not available in this release.",
+    teamEmptyState: "No team members to show yet",
+    teamMembersLoading: "Loading team members…",
   },
   settingsLabels: {
     pageTitle: "Settings",

@@ -3,7 +3,7 @@ import { extractDecryptedFiling } from "@/app/_lib/decryptedSubmissionReadout";
 import { getSubmissionDisplay } from "@/app/_lib/items/getSubmissionDisplay";
 import { mapSubmissionToItem } from "@/app/_lib/items/mapSubmissionToItem";
 import { mayShowDecryptUi } from "@/app/_lib/rbac";
-import { requireFirebaseUser } from "@/app/_lib/server/userApiAuth";
+import { requireActiveAdmin } from "@/app/_lib/server/adminApiAuth";
 import { decryptEncryptedPayloadFieldToJson } from "@/app/_lib/server/decryptEncryptedPayload";
 import { getPersonalOneDriveToken, setPersonalOneDriveToken } from "@/app/_lib/server/personalOneDriveTokenStore";
 import { refreshAccessToken } from "@/app/_lib/server/microsoftDelegatedOAuth";
@@ -70,11 +70,13 @@ async function putDocxToOneDrive(args: { accessToken: string; filename: string; 
 
 export async function POST(request: NextRequest, context: RouteParams) {
   try {
-    const auth = await requireFirebaseUser(request);
+    // Same gate as every other admin submission route: verified Firebase ID token
+    // (401) + adminUsers/{uid}.active === true (403).
+    const auth = await requireActiveAdmin(request);
     if (!auth.ok) return auth.response;
-    const { user } = auth;
+    const { admin } = auth;
 
-    const role = await fetchWorkspaceRole(user.uid);
+    const role = await fetchWorkspaceRole(admin.uid);
     if (!role) return jsonForbidden();
 
     const { id } = await context.params;
@@ -88,12 +90,12 @@ export async function POST(request: NextRequest, context: RouteParams) {
     if (!workspaceCase) return jsonNotFound();
 
     // Reuse existing context helper (needs a {uid, adminEmail} shape).
-    const ctx = await workspaceUserContextFromAdmin({ uid: user.uid, adminEmail: user.email });
+    const ctx = await workspaceUserContextFromAdmin(admin);
     if (!mayExportSubmissionDocx({ role, workspaceCase, ctx })) {
       return NextResponse.json({ error: "You don't have permission to export this report." }, { status: 403 });
     }
 
-    const stored = await getPersonalOneDriveToken(user.uid);
+    const stored = await getPersonalOneDriveToken(admin.uid);
     if (!stored) {
       return NextResponse.json({ error: "OneDrive is not connected yet." }, { status: 409 });
     }
@@ -108,7 +110,7 @@ export async function POST(request: NextRequest, context: RouteParams) {
       const refreshed = await refreshAccessToken(stored.refreshToken);
       const nextExpiresAt = new Date(Date.now() + Math.max(30, refreshed.expiresIn ?? 3600) * 1000).toISOString();
       accessToken = refreshed.accessToken;
-      await setPersonalOneDriveToken(user.uid, {
+      await setPersonalOneDriveToken(admin.uid, {
         ...stored,
         accessToken: refreshed.accessToken,
         refreshToken: refreshed.refreshToken ?? stored.refreshToken,
@@ -148,8 +150,8 @@ export async function POST(request: NextRequest, context: RouteParams) {
     try {
       await logSubmissionAudit({
         submissionId: id,
-        adminUid: user.uid,
-        adminEmail: user.email,
+        adminUid: admin.uid,
+        adminEmail: admin.adminEmail,
         action: "export_docx",
         details: { destination: "oneDrive", filename },
       });

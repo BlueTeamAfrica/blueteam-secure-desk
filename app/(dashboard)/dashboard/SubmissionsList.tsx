@@ -343,7 +343,10 @@ export function SubmissionsList({
 
   useEffect(() => {
     const canAssign = role !== null && mayAssignInUi(role);
-    if (!assignPanelOpen || !canAssign || !sessionReady) return;
+    // Same owner/admin-only member list feeds both the assignee picker and the Team page.
+    const wantForAssign = assignPanelOpen && canAssign;
+    const wantForTeam = view === "team" && role !== null && mayAccessTeamInUi(role);
+    if ((!wantForAssign && !wantForTeam) || !sessionReady) return;
     let cancelled = false;
     async function loadMembers() {
       setMembersLoading(true);
@@ -391,7 +394,7 @@ export function SubmissionsList({
     return () => {
       cancelled = true;
     };
-  }, [assignPanelOpen, role, sessionReady]);
+  }, [assignPanelOpen, role, sessionReady, view]);
 
   useEffect(() => {
     if (!assignPanelOpen || !selectedId) return;
@@ -928,6 +931,14 @@ export function SubmissionsList({
         : "Team member";
     const roleLine =
       authState.status === "signedInWorkspace" ? ROLE_LABEL[authState.role] : "Not signed in";
+    const selfUid =
+      authState.status === "signedInWorkspace" ||
+      authState.status === "signedInNoRole" ||
+      authState.status === "signedInButUnauthorized"
+        ? authState.user.uid
+        : null;
+    // Real workspace members only (from /api/workspace/users); the signed-in user is shown above.
+    const teamColleagues = workspaceMembers.filter((m) => m.uid !== selfUid);
 
     return (
       <div className="card stack-16">
@@ -954,24 +965,38 @@ export function SubmissionsList({
           </div>
         </div>
 
-        <div className="detail-section-title">{labels.teamColleaguesLabel ?? "Colleagues (preview)"}</div>
-        <ul className="subtext" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
-          <li>
-            <span className="strong">Amina</span> — Field coordinator ·{" "}
-            <span className="small-muted">Case count: —</span>
-          </li>
-          <li>
-            <span className="strong">James</span> — Legal liaison ·{" "}
-            <span className="small-muted">Case count: —</span>
-          </li>
-          <li>
-            <span className="strong">Verification Desk</span> — Shared queue ·{" "}
-            <span className="small-muted">Case count: —</span>
-          </li>
-        </ul>
+        <div className="detail-section-title">{labels.teamColleaguesLabel}</div>
+        {membersLoading ? (
+          <p className="subtext" style={{ margin: 0 }}>{labels.teamMembersLoading}</p>
+        ) : membersError ? (
+          <div className="alert alert-danger" role="alert" style={{ margin: 0 }}>
+            {membersError}
+          </div>
+        ) : teamColleagues.length === 0 ? (
+          <p className="subtext" style={{ margin: 0 }}>{labels.teamEmptyState}</p>
+        ) : (
+          <ul className="subtext" style={{ margin: 0, paddingInlineStart: 20, lineHeight: 1.7 }}>
+            {teamColleagues.map((m) => {
+              const memberName = m.displayName?.trim() || m.email?.split("@")[0] || "—";
+              const memberRole =
+                (labels.roleLabels as Record<string, string | undefined>)[m.role] ?? m.role;
+              return (
+                <li key={m.uid}>
+                  <span className="strong" dir="auto">{memberName}</span> — {memberRole}
+                  {m.email ? (
+                    <>
+                      {" · "}
+                      <span className="small-muted" dir="ltr">{m.email}</span>
+                    </>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
         <p className="small-muted" style={{ margin: 0 }}>
-          {labels.teamColleaguesCountNote ?? "Counts will reflect live assignments once owner fields are stored on each case. Member management and invitations are not available in this release."}
+          {labels.teamColleaguesCountNote}
         </p>
       </div>
     );
@@ -986,7 +1011,10 @@ export function SubmissionsList({
     !selectedCaseFiling &&
     !decryptError;
   const showAssign = canAssignItem(role);
-  const showDelete = canDeleteItem(role);
+  // "Delete report" is hidden for every role until delete also removes the case's
+  // Supabase attachments, its OneDrive folder and the bell alerts that point at it.
+  // The API route (DELETE /api/admin/submissions/[id]/delete) is kept, owner-only.
+  const showDelete = false;
   const showExportDocx =
     !!selected &&
     !!role &&
