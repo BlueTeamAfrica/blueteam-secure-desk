@@ -12,7 +12,7 @@ import { LockIcon } from "@/components/items/DeskIcons";
 export type BoardFilter = "all" | "needs_lead" | "mine";
 
 /** Cards shown per column before "Show N more". */
-const COLUMN_PREVIEW = 5;
+const COLUMN_PREVIEW = 8;
 
 export function boardFilterFromParam(raw: string | null): BoardFilter {
   if (raw === "needs_lead") return "needs_lead";
