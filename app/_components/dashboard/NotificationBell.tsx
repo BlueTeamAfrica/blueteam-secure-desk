@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { collection, onSnapshot, orderBy, query, limit } from "firebase/firestore";
@@ -8,10 +8,23 @@ import { db } from "@/app/_lib/firebase/firestore";
 import { useAuth } from "@/app/_components/auth/AuthContext";
 import { getFirebaseAuth } from "@/app/_lib/firebase/auth";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
+import { referenceFromId } from "@/app/_lib/caseWorkspaceModel";
+import { formatNumber } from "@/app/_lib/i18n/format";
+
+/**
+ * Fill a `{key}` template with React nodes. Used so case IDs and names can be wrapped in <bdi>
+ * (mixed Arabic/English text otherwise reorders around Latin IDs).
+ */
+function renderTemplate(template: string, values: Record<string, ReactNode>): ReactNode[] {
+  return template.split(/(\{\w+\})/g).map((part, i) => {
+    const m = /^\{(\w+)\}$/.exec(part);
+    return <Fragment key={i}>{m && m[1]! in values ? values[m[1]!] : part}</Fragment>;
+  });
+}
 
 type NotificationType = "assigned" | "designed" | "new_submission";
 
-type NotificationItem = {
+export type NotificationItem = {
   id: string;
   type: NotificationType;
   caseId: string;
@@ -28,7 +41,7 @@ function relativeTime(
 ): string | null {
   if (!ts) return null;
   const diffSec = Math.floor(Date.now() / 1000) - ts.seconds;
-  const sub = (t: string, n: number) => t.replace("{n}", String(n));
+  const sub = (t: string, n: number) => t.replace("{n}", n.toString());
   if (diffSec < 60) return nl.relativeTimeJustNow;
   if (diffSec < 3600) return sub(nl.relativeTimeMinutesAgo, Math.floor(diffSec / 60));
   if (diffSec < 86400) return sub(nl.relativeTimeHoursAgo, Math.floor(diffSec / 3600));
@@ -41,6 +54,91 @@ function displayableActorName(name: string | null): string | null {
   const t = name.trim();
   if (!t || t.includes("@")) return null;
   return t;
+}
+
+/** The bell's item list. Text is localized at display time; exported for the visual check harness. */
+export function NotificationList({
+  items,
+  basePath,
+  onNavigate,
+}: {
+  items: NotificationItem[];
+  basePath: string;
+  onNavigate: () => void;
+}) {
+  const { labels, locale } = useDashboardBranding();
+  const nl = labels.notificationLabels;
+  const ui = labels.deskUi;
+  return (
+    <ul className="notif-list">
+      {items.length === 0 ? (
+        <li className="notif-empty">{nl?.emptyState ?? "No notifications yet"}</li>
+      ) : (
+        items.map((n) => {
+          // Text is rendered at display time from the type + data, in the reader's language.
+          // The stored `message` is only a fallback for unknown types.
+          const actorName = displayableActorName(n.actorName);
+          const timeRaw = nl ? relativeTime(n.createdAt, nl) : null;
+          const timeLine = timeRaw ? timeRaw.replace(/\d+/g, (d) => formatNumber(Number(d), locale)) : null;
+          const itemClass = `notif-item${n.read ? "" : " notif-item--unread"}`;
+          const ref = n.caseRef || (n.caseId ? referenceFromId(n.caseId) : "");
+          const idNode = (
+            <bdi dir="ltr" className="notif-id">
+              {ref}
+            </bdi>
+          );
+          const actorLine =
+            actorName && nl?.byActor ? (
+              <span className="notif-actor">
+                {nl.byActor} <bdi>{actorName}</bdi>
+              </span>
+            ) : null;
+          const timeNode = timeLine ? <span className="notif-time">{timeLine}</span> : null;
+
+          if (n.type === "new_submission") {
+            // Links to the board (Submissions column), not to a case.
+            return (
+              <li key={n.id} className={itemClass}>
+                <Link href={basePath} className="notif-link" onClick={() => onNavigate()}>
+                  <span className="notif-msg">{ui.bellNewSubmission}</span>
+                  {timeNode}
+                </Link>
+              </li>
+            );
+          }
+
+          const text =
+            n.type === "assigned"
+              ? renderTemplate(ui.bellAssigned, { id: idNode })
+              : n.type === "designed"
+                ? renderTemplate(ui.bellDesigned, { id: idNode })
+                : null;
+          const body = (
+            <>
+              <span className="notif-msg">{text ?? <bdi>{n.message}</bdi>}</span>
+              {actorLine}
+              {timeNode}
+            </>
+          );
+          return (
+            <li key={n.id} className={itemClass}>
+              {text && n.caseId ? (
+                <Link
+                  href={`${basePath}?case=${encodeURIComponent(n.caseId)}`}
+                  className="notif-link"
+                  onClick={() => onNavigate()}
+                >
+                  {body}
+                </Link>
+              ) : (
+                body
+              )}
+            </li>
+          );
+        })
+      )}
+    </ul>
+  );
 }
 
 function BellIcon() {
@@ -59,10 +157,6 @@ export function NotificationBell() {
   const uid = state.status === "signedInWorkspace" ? state.user.uid : null;
   const pathname = usePathname() ?? "";
   const basePath = pathname.startsWith("/sudanfacts") ? "/sudanfacts" : "/dashboard";
-  // Incoming list href from the workspace workflow config (same mapping as SidebarNav).
-  const incomingHref = (
-    labels.workflow.sidebarStageViews.find((v) => v.key === "new")?.href ?? "/dashboard?view=incoming"
-  ).replace(/^\/dashboard\b/, basePath);
 
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [open, setOpen] = useState(false);
@@ -178,38 +272,7 @@ export function NotificationBell() {
             )}
           </div>
 
-          <ul className="notif-list">
-            {items.length === 0 ? (
-              <li className="notif-empty">{nl?.emptyState ?? "No notifications yet"}</li>
-            ) : (
-              items.map((n) => {
-                const actorName = displayableActorName(n.actorName);
-                const actorLine = actorName && nl?.byActor ? `${nl.byActor} ${actorName}` : null;
-                const timeLine = nl ? relativeTime(n.createdAt, nl) : null;
-                const itemClass = `notif-item${n.read ? "" : " notif-item--unread"}`;
-                if (n.type === "new_submission") {
-                  // Fixed text from labels (follows the UI language); links to the incoming list, not a case.
-                  return (
-                    <li key={n.id} className={itemClass}>
-                      <Link href={incomingHref} className="notif-link" onClick={() => setOpen(false)}>
-                        <span className="notif-ref">{nl?.newSubmissionTitle ?? "New item"}</span>
-                        <span className="notif-msg">{nl?.newSubmissionBody ?? "A new item is waiting on the desk."}</span>
-                        {timeLine && <span className="notif-time">{timeLine}</span>}
-                      </Link>
-                    </li>
-                  );
-                }
-                return (
-                  <li key={n.id} className={itemClass}>
-                    <span className="notif-ref">{n.caseRef}</span>
-                    <span className="notif-msg">{n.message}</span>
-                    {actorLine && <span className="notif-actor">{actorLine}</span>}
-                    {timeLine && <span className="notif-time">{timeLine}</span>}
-                  </li>
-                );
-              })
-            )}
-          </ul>
+          <NotificationList items={items} basePath={basePath} onNavigate={() => setOpen(false)} />
         </div>
       )}
     </div>

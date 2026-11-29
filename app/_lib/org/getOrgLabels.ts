@@ -19,6 +19,7 @@ export function getOrgLabels(): OrgLabels {
     exportDocxLabels: c.exportDocxLabels,
     settingsLabels: c.settingsLabels,
     notificationLabels: c.notificationLabels,
+    deskUi: c.deskUi,
     editorDeskHeaders: c.editorDeskHeaders,
     ...c.chrome,
     ...c.detailInspector,

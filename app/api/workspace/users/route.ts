@@ -15,7 +15,9 @@ export type WorkspaceMemberDto = {
 
 /**
  * Lists workspace members from Firestore `users` (document id = Auth UID), enriched with Auth profile when needed.
- * Only owner/admin may load the assignee picker.
+ * Only members whose `adminUsers/{uid}.active` is true are listed — the same gate `requireActiveAdmin`
+ * applies, so the Team page and assignee picker never offer someone who cannot open the desk.
+ * Only owner/admin may load the list.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -31,12 +33,24 @@ export async function GET(request: NextRequest) {
 
     const db = getAdminFirestore();
     const adminAuth = getAdminAuth();
-    const snap = await db.collection("users").get();
+    const [snap, adminSnap] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("adminUsers").get(),
+    ]);
+    const activeAdminUids = new Set(
+      adminSnap.docs
+        .filter((d) => {
+          const active = (d.data() as { active?: unknown }).active;
+          return active === true || active === "true";
+        })
+        .map((d) => d.id),
+    );
 
     const members: WorkspaceMemberDto[] = [];
 
     for (const doc of snap.docs) {
       const uid = doc.id;
+      if (!activeAdminUids.has(uid)) continue;
       const data = doc.data() as WorkspaceUserProfile;
       if (!isWorkspaceUserActive(data)) continue;
       const r = normalizeWorkspaceRole(data.role);

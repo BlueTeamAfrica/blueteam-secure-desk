@@ -6,16 +6,14 @@ import {
   payloadFingerprint,
   type CachedCaseFiling,
 } from "@/app/_lib/decryptedSubmissionReadout";
-import { editorialCoverUrlByCaseId } from "@/app/_lib/assignEditorialCoverUrls";
-import { ItemCard } from "@/components/items/ItemCard";
-import { ItemDetailPanel } from "@/components/items/ItemDetailPanel";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "@/app/_lib/firebase/firestore";
 import { getFirebaseAuth } from "@/app/_lib/firebase/auth";
 import { useAuth } from "@/app/_components/auth/AuthContext";
 import { useCaseQueue } from "@/app/_components/dashboard/CaseQueueContext";
+import { deskBasePathFor } from "@/app/_components/dashboard/Masthead";
 import {
   normalizeSidebarView,
   normalizeSubmissionToCase,
@@ -25,7 +23,6 @@ import {
   type WorkspaceCase,
 } from "@/app/_lib/caseWorkspaceModel";
 import {
-  ROLE_LABEL,
   allowedCaseStatusTargets,
   filterCasesVisibleToRole,
   isCaseAssignedToWorkspaceUser,
@@ -34,53 +31,28 @@ import {
   mayChangeCaseStatusInUi,
   mayChangePriorityScaffoldInUi,
   mayEditInternalNotesInUi,
-  mayResolveOrArchiveInUi,
   mayShowDecryptUi,
   type WorkspaceRole,
   type WorkspaceUserContext,
 } from "@/app/_lib/rbac";
 import { fetchSubmissionDocxDownload, triggerBrowserDownload } from "@/app/_lib/downloadSubmissionDocx";
-import { canAssignItem, canDeleteItem, mayExportSubmissionDocx } from "@/app/_lib/workflow/permissions";
+import { canAssignItem, mayExportSubmissionDocx } from "@/app/_lib/workflow/permissions";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
 import { filterItemsByView } from "@/app/_lib/items/filterItemsByView";
-import { getDashboardViewConfig } from "@/app/_lib/items/getDashboardViewConfig";
 import { exportSubmissionToOneDrive } from "@/app/_lib/integrations/onedrive/client";
+import { fillTemplate, nameFromEmail, nameInitial } from "@/app/_lib/i18n/format";
+import { BoardHero, PipelineBoard, boardFilterFromParam } from "@/components/dashboard/PipelineBoard";
+import { CasePage, type WorkspaceMemberRow } from "@/components/items/CasePage";
 
-type SubmissionAuditAction = "save_reviewer_note";
+export type { WorkspaceMemberRow };
 
-/** Returns a small SVG icon element for a given stage/stat key. Pure presentation. */
-function StatIcon({ stage }: { stage: string }) {
-  const props = { width: 18, height: 18, viewBox: "0 0 18 18", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
-  switch (stage) {
-    case "total":
-      return <svg {...props}><rect x="1.5" y="1.5" width="6" height="6" rx="1.5"/><rect x="10.5" y="1.5" width="6" height="6" rx="1.5"/><rect x="1.5" y="10.5" width="6" height="6" rx="1.5"/><rect x="10.5" y="10.5" width="6" height="6" rx="1.5"/></svg>;
-    case "incoming":
-      return <svg {...props}><path d="M10 1.5H4a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6.5z"/><path d="M10 1.5v5h5"/></svg>;
-    case "raw":
-      return <svg {...props}><path d="M2 3.5h14l-5.5 6.5V15l-3-1.5v-4z"/></svg>;
-    case "first_edit":
-      return <svg {...props}><circle cx="9" cy="6" r="3.5"/><path d="M2 17c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5"/></svg>;
-    case "second_edit":
-      return <svg {...props}><path d="M1.5 9s3-5.5 7.5-5.5S16.5 9 16.5 9s-3 5.5-7.5 5.5S1.5 9 1.5 9z"/><circle cx="9" cy="9" r="2.5"/></svg>;
-    case "in_review":
-      return <svg {...props}><circle cx="9" cy="9" r="7.5"/><path d="M9 5v4l3 2"/></svg>;
-    case "reviewed":
-      return <svg {...props}><circle cx="9" cy="9" r="7.5"/><path d="M5.5 9l2.5 2.5 5-5"/></svg>;
-    case "designed":
-      return <svg {...props}><rect x="1.5" y="2.5" width="15" height="3.5" rx="1"/><path d="M3 6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6"/><path d="M6.5 10h5"/></svg>;
-    case "urgent":
-      return <svg {...props}><path d="M10.5 1.5 3.5 10H9l-1.5 6.5L14.5 8H9.5z"/></svg>;
-    default:
-      return <svg {...props}><circle cx="9" cy="9" r="7.5"/><path d="M9 6v3.5l2 2"/></svg>;
+function errorFromBody(body: unknown): string | null {
+  if (typeof body === "object" && body !== null && "error" in body) {
+    const e = (body as { error: unknown }).error;
+    if (typeof e === "string" && e.trim()) return e;
   }
+  return null;
 }
-
-export type WorkspaceMemberRow = {
-  uid: string;
-  email: string | null;
-  displayName: string | null;
-  role: string;
-};
 
 export function SubmissionsList({
   sessionReady,
@@ -90,26 +62,28 @@ export function SubmissionsList({
   role: WorkspaceRole | null;
 }) {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const { labels } = useDashboardBranding();
-  const needsTriageHref =
-    labels.workflow.sidebarStageViews.find((x) => x.key === "needs_triage")?.href ??
-    "/dashboard?view=needs_triage";
+  const ui = labels.deskUi;
+  const basePath = deskBasePathFor(pathname);
   const view: SidebarViewKey = normalizeSidebarView(searchParams.get("view"));
+  const boardFilter = boardFilterFromParam(searchParams.get("filter"));
+  /** The case page is URL-driven: `?case=<submission id>` (plus `&assign=1` to open the lead picker). */
+  const selectedId = searchParams.get("case");
+  const assignRequested = searchParams.get("assign") === "1";
   const caseDataEnabled = sessionReady && role !== null && role !== "readonly";
-  const editorDesk = role === "reviewer";
-  const managingEditorDesk = role === "owner" || role === "admin";
 
   const [cases, setCases] = useState<WorkspaceCase[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
-  const [actionPending, setActionPending] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [notePending, setNotePending] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [noteSavedTick, setNoteSavedTick] = useState(0);
   const [decryptError, setDecryptError] = useState<string | null>(null);
   const [filingByCaseId, setFilingByCaseId] = useState<Record<string, CachedCaseFiling>>({});
   const filingByCaseIdRef = useRef(filingByCaseId);
   filingByCaseIdRef.current = filingByCaseId;
-  const [scaffoldMessage, setScaffoldMessage] = useState<string | null>(null);
   const [assignPanelOpen, setAssignPanelOpen] = useState(false);
   const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMemberRow[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
@@ -118,23 +92,20 @@ export function SubmissionsList({
   const [assignBusy, setAssignBusy] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [workflowBusyId, setWorkflowBusyId] = useState<string | null>(null);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [workflowStatusDraft, setWorkflowStatusDraft] = useState<CaseStatus | null>(null);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exportDocxBusy, setExportDocxBusy] = useState(false);
   const [exportDocxError, setExportDocxError] = useState<string | null>(null);
   const [exportOneDriveBusy, setExportOneDriveBusy] = useState(false);
   const [exportOneDriveError, setExportOneDriveError] = useState<string | null>(null);
+  const [exportOneDriveDone, setExportOneDriveDone] = useState(false);
   const [refreshOneDriveBusy, setRefreshOneDriveBusy] = useState(false);
   const [refreshOneDriveError, setRefreshOneDriveError] = useState<string | null>(null);
   const [refreshOneDriveDone, setRefreshOneDriveDone] = useState(false);
-  const setDeleteConfirmPanelOpen = useCallback((open: boolean) => {
-    setDeleteConfirmOpen(open);
-    if (open) setDeleteError(null);
-  }, []);
   const prevSelectedId = useRef<string | null>(null);
+  /** Case id the note draft was last seeded from (so a direct link seeds it once data arrives). */
+  const noteSeededFor = useRef<string | null>(null);
   const { state: authState } = useAuth();
   const { setRows: setCaseQueueRows } = useCaseQueue();
 
@@ -180,55 +151,26 @@ export function SubmissionsList({
     return filterCasesVisibleToRole(role, cases, userCtx);
   }, [role, cases, userCtx]);
 
-  const filteredCases = useMemo(() => {
+  /** Board chips reuse the old queue logic: "needs_lead" and "your queue" views. */
+  const boardCases = useMemo(() => {
+    if (boardFilter === "all") return roleFilteredCases;
     return filterItemsByView({
       submissions: roleFilteredCases,
-      view: view,
+      view: boardFilter === "needs_lead" ? "needs_lead" : "myQueue",
       role,
       userCtx,
       skipRoleVisibilityFilter: true,
     });
-  }, [roleFilteredCases, view, role, userCtx]);
+  }, [boardFilter, roleFilteredCases, role, userCtx]);
 
-  const editorialCoverByCaseId = useMemo(
-    () => editorialCoverUrlByCaseId(filteredCases),
-    [filteredCases],
-  );
-
-  const viewConfig = useMemo(() => {
-    if (!role) return null;
-    return getDashboardViewConfig({ view, role, labels });
-  }, [view, role, labels]);
-
-  /** Per-stage counts across all role-visible cases — used in the stats strip. */
-  const stageCounts = useMemo(() => {
-    const counts: Partial<Record<CaseStatus, number>> = {};
-    for (const c of roleFilteredCases) {
-      counts[c.status] = (counts[c.status] ?? 0) + 1;
-    }
-    return counts;
-  }, [roleFilteredCases]);
-
-  /** Non-archived active case count — shown as "All" in the strip + topbar badge. */
-  const totalActive = useMemo(
+  const openCount = useMemo(
     () => roleFilteredCases.filter((c) => c.status !== "designed").length,
     [roleFilteredCases],
   );
-
-  /** Critical or high-priority cases that aren't reviewed/designed. */
-  const urgentCount = useMemo(
-    () =>
-      roleFilteredCases.filter(
-        (c) =>
-          (c.priority === "critical" || c.priority === "high") &&
-          c.status !== "designed" &&
-          c.status !== "reviewed",
-      ).length,
+  const incomingCount = useMemo(
+    () => roleFilteredCases.filter((c) => c.status === "incoming").length,
     [roleFilteredCases],
   );
-
-  /** Base path for the current tenant (e.g. "/dashboard" or "/sudanfacts"). */
-  const deskBasePath = needsTriageHref.split("?")[0] ?? "/dashboard";
 
   const selectedCase = useMemo(() => {
     if (!selectedId) return null;
@@ -297,7 +239,7 @@ export function SubmissionsList({
         }
       },
       (err) => {
-        setError(err.message || "We couldn’t refresh cases. Try again shortly.");
+        setError(err.message || ui.errGeneric);
         setCases([]);
         setCaseQueueRows([]);
       },
@@ -307,46 +249,49 @@ export function SubmissionsList({
       unsubscribe();
       setCaseQueueRows([]);
     };
-  }, [caseDataEnabled, setCaseQueueRows, role, userCtx, fetchWithAuth]);
+  }, [caseDataEnabled, setCaseQueueRows, role, userCtx, fetchWithAuth, ui.errGeneric]);
 
-  useEffect(() => {
-    if (filteredCases.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-    setSelectedId((cur) => {
-      if (cur && filteredCases.some((c) => c.id === cur)) return cur;
-      return null;
-    });
-  }, [filteredCases]);
-
+  // Reset per-case UI state when the open case changes.
   useEffect(() => {
     if (selectedId === prevSelectedId.current) return;
     prevSelectedId.current = selectedId;
-    setActionError(null);
+    setNoteError(null);
+    setNoteSavedTick(0);
     setDecryptError(null);
-    setScaffoldMessage(null);
-    setDeleteConfirmOpen(false);
-    setDeleteError(null);
-    setExportDocxError(null);
-    if (selectedId === null) {
-      setNoteDraft("");
-      return;
-    }
-    const c = cases.find((x) => x.id === selectedId);
-    setNoteDraft(c?.internalNote ?? "");
-  }, [selectedId, cases]);
-
-  useEffect(() => {
     setWorkflowError(null);
+    setExportDocxError(null);
+    setExportOneDriveError(null);
+    setExportOneDriveDone(false);
+    setRefreshOneDriveError(null);
+    setRefreshOneDriveDone(false);
+    setAssignError(null);
+    setAssignPanelOpen(false);
+    noteSeededFor.current = null;
+    setNoteDraft("");
   }, [selectedId]);
+
+  // Seed the note draft from the saved note once the open case is available. Without this, a
+  // direct ?case= link opened before the snapshot arrives would leave an empty draft that looks
+  // like an edit — and saving it would overwrite the existing note.
+  useEffect(() => {
+    if (!selectedCase || noteSeededFor.current === selectedCase.id) return;
+    noteSeededFor.current = selectedCase.id;
+    setNoteDraft(selectedCase.internalNote ?? "");
+  }, [selectedCase]);
+
+  // "+ Assign lead" on a board card links here with ?assign=1 — open the existing assign flow once.
+  useEffect(() => {
+    if (!selectedId || !assignRequested || !role || !mayAssignInUi(role)) return;
+    setAssignPanelOpen(true);
+  }, [selectedId, assignRequested, role]);
 
   useEffect(() => {
     const canAssign = role !== null && mayAssignInUi(role);
-    // Same owner/admin-only member list feeds both the assignee picker and the Team page.
-    const wantForAssign = assignPanelOpen && canAssign;
+    // One owner/admin-only member list feeds the assignee picker, the case history actor
+    // names and the Team page.
+    const wantForCase = !!selectedId && canAssign;
     const wantForTeam = view === "team" && role !== null && mayAccessTeamInUi(role);
-    if ((!wantForAssign && !wantForTeam) || !sessionReady) return;
+    if ((!wantForCase && !wantForTeam) || !sessionReady) return;
     let cancelled = false;
     async function loadMembers() {
       setMembersLoading(true);
@@ -354,7 +299,7 @@ export function SubmissionsList({
       try {
         const user = getFirebaseAuth().currentUser;
         if (!user) {
-          setMembersError("Please sign in again.");
+          setMembersError(ui.errSignInAgain);
           return;
         }
         const token = await user.getIdToken(true);
@@ -366,18 +311,11 @@ export function SubmissionsList({
         try {
           body = text.length > 0 ? JSON.parse(text) : null;
         } catch {
-          setMembersError("Could not read member list.");
+          setMembersError(ui.errUnreadable);
           return;
         }
         if (!res.ok) {
-          const msg =
-            typeof body === "object" &&
-            body !== null &&
-            "error" in body &&
-            typeof (body as { error: unknown }).error === "string"
-              ? (body as { error: string }).error
-              : "Failed to load workspace members.";
-          setMembersError(msg);
+          setMembersError(errorFromBody(body) ?? ui.errMembers);
           return;
         }
         if (cancelled) return;
@@ -385,7 +323,7 @@ export function SubmissionsList({
         const list = Array.isArray(raw) ? (raw as WorkspaceMemberRow[]) : [];
         setWorkspaceMembers(list);
       } catch {
-        if (!cancelled) setMembersError("Network error while loading members.");
+        if (!cancelled) setMembersError(ui.errNetwork);
       } finally {
         if (!cancelled) setMembersLoading(false);
       }
@@ -394,7 +332,7 @@ export function SubmissionsList({
     return () => {
       cancelled = true;
     };
-  }, [assignPanelOpen, role, sessionReady, view]);
+  }, [role, sessionReady, view, selectedId, ui.errSignInAgain, ui.errUnreadable, ui.errMembers, ui.errNetwork]);
 
   useEffect(() => {
     if (!assignPanelOpen || !selectedId) return;
@@ -455,30 +393,24 @@ export function SubmissionsList({
             body = text.length > 0 ? JSON.parse(text) : null;
           } catch {
             if (c.id === selectedId) {
-              setDecryptError("We couldn’t read the response from the server.");
+              setDecryptError(ui.errUnreadable);
             }
             continue;
           }
           if (!res.ok) {
-            const serverError =
-              typeof body === "object" &&
-              body !== null &&
-              "error" in body &&
-              typeof (body as { error: unknown }).error === "string"
-                ? ((body as { error: string }).error).trim()
-                : null;
+            const serverError = errorFromBody(body)?.trim() ?? null;
             const msg =
               (res.status === 503 || res.status === 400) && serverError
                 ? serverError
                 : res.status === 401
-                ? "You’re signed in, but this filing request was rejected."
-                : res.status === 403
-                  ? "You do not have permission to view this filing content."
-                  : res.status === 404
-                    ? "This submission is no longer available."
-                    : res.status === 500
-                      ? "We couldn’t open this filing. Try again shortly."
-                      : "Something went wrong.";
+                  ? ui.errDecryptRejected
+                  : res.status === 403
+                    ? ui.errDecryptForbidden
+                    : res.status === 404
+                      ? ui.errDecryptGone
+                      : res.status === 500
+                        ? ui.errDecryptFailed
+                        : ui.errGeneric;
             if (c.id === selectedId) {
               setDecryptError(msg);
             }
@@ -492,7 +424,7 @@ export function SubmissionsList({
           }
         } catch {
           if (c.id === selectedId) {
-            setDecryptError("We couldn’t load the filing. Check your connection and try again.");
+            setDecryptError(ui.errNetwork);
           }
         }
       }
@@ -501,21 +433,23 @@ export function SubmissionsList({
     return () => {
       cancelled = true;
     };
-  }, [cases, caseDataEnabled, fetchWithAuth, role, userCtx, selectedId]);
+  }, [cases, caseDataEnabled, fetchWithAuth, role, userCtx, selectedId, ui]);
 
-  async function updateCaseWorkflowStatus(next: CaseStatus) {
-    if (!selectedId || !role || !userCtx) return;
+  /** Existing workflow-status move (same API, same server-side checks and notifications). */
+  async function updateCaseWorkflowStatus(next: CaseStatus, caseId: string | null = selectedId) {
+    if (!caseId || !role || !userCtx) return;
     setWorkflowBusy(true);
+    setWorkflowBusyId(caseId);
     setWorkflowError(null);
     try {
       const user = getFirebaseAuth().currentUser;
       if (!user) {
-        setWorkflowError("Please sign in again.");
+        setWorkflowError(ui.errSignInAgain);
         return;
       }
       const token = await user.getIdToken(true);
       const res = await fetch(
-        `/api/admin/submissions/${encodeURIComponent(selectedId)}/workflow-status`,
+        `/api/admin/submissions/${encodeURIComponent(caseId)}/workflow-status`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -527,207 +461,130 @@ export function SubmissionsList({
       try {
         body = text.length > 0 ? JSON.parse(text) : null;
       } catch {
-        setWorkflowError("The server returned an unreadable response.");
+        setWorkflowError(ui.errUnreadable);
         return;
       }
       if (!res.ok) {
-        const msg =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof (body as { error: unknown }).error === "string"
-            ? (body as { error: string }).error
-            : "Status update failed.";
-        setWorkflowError(msg);
+        setWorkflowError(errorFromBody(body) ?? ui.errStatus);
         return;
       }
       // Stage updated — check if OneDrive sync also succeeded.
-      if (
-        typeof body === "object" &&
-        body !== null &&
-        "onedrive" in body
-      ) {
+      if (typeof body === "object" && body !== null && "onedrive" in body) {
         const od = (body as { onedrive: { synced?: boolean; error?: string } }).onedrive;
         if (!od.synced && od.error) {
-          setWorkflowError(`Stage updated, but OneDrive sync failed: ${od.error}`);
+          setWorkflowError(fillTemplate(ui.errOneDriveSync, { error: od.error }));
         }
       }
     } catch {
-      setWorkflowError("Network error while updating status.");
+      setWorkflowError(ui.errNetwork);
     } finally {
       setWorkflowBusy(false);
+      setWorkflowBusyId(null);
     }
   }
 
-  async function deleteSubmissionPermanently() {
-    if (!selectedId || !role || !canDeleteItem(role)) return;
-    setDeleteBusy(true);
-    setDeleteError(null);
-    const id = selectedId;
-    const prevIndex = filteredCases.findIndex((c) => c.id === id);
-    try {
-      const user = getFirebaseAuth().currentUser;
-      if (!user) {
-        setDeleteError("Please sign in again.");
-        return;
-      }
-      const token = await user.getIdToken(true);
-      const res = await fetch(`/api/admin/submissions/${encodeURIComponent(id)}/delete`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const text = await res.text();
-      let body: unknown;
-      try {
-        body = text.length > 0 ? JSON.parse(text) : null;
-      } catch {
-        setDeleteError("The server returned an unreadable response.");
-        return;
-      }
-      if (!res.ok) {
-        const msg =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof (body as { error: unknown }).error === "string"
-            ? (body as { error: string }).error
-            : res.status === 403
-              ? "You don’t have permission to delete this report."
-              : res.status === 404
-                ? "This submission was not found. It may have already been removed."
-                : "Delete failed. Try again.";
-        setDeleteError(msg);
-        return;
-      }
-      const nextCases = cases.filter((c) => c.id !== id);
-      setCases(nextCases);
-      const nextVisible = role && userCtx ? filterCasesVisibleToRole(role, nextCases, userCtx) : [];
-      if (role && userCtx) {
-        setCaseQueueRows(nextVisible.map(toCaseQueueSnapshot));
-      } else {
-        setCaseQueueRows([]);
-      }
-      const nextFiltered = filterItemsByView({
-        submissions: nextVisible,
-        view,
-        role,
-        userCtx,
-        skipRoleVisibilityFilter: true,
-      });
-      const nextId =
-        nextFiltered.length === 0
-          ? null
-          : nextFiltered[Math.min(Math.max(prevIndex, 0), nextFiltered.length - 1)]?.id ?? null;
-      setSelectedId(nextFiltered.length ? nextId : null);
-      setDeleteConfirmOpen(false);
-      setFilingByCaseId((prev) => {
-        if (!(id in prev)) return prev;
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-      setDecryptError(null);
-      setNoteDraft("");
-    } catch {
-      setDeleteError("Network error while deleting.");
-    } finally {
-      setDeleteBusy(false);
-    }
-  }
+  // "Delete report" stays hidden for every role until delete also removes the case's
+  // Supabase attachments, its OneDrive folder and the bell alerts that point at it.
+  // The API route (DELETE /api/admin/submissions/[id]/delete) is kept, owner-only.
 
   async function exportSelectedDocx() {
-    if (!selectedId || !selected || !role || !userCtx) return;
-    if (!mayExportSubmissionDocx({ role, workspaceCase: selected, ctx: userCtx })) return;
+    if (!selectedId || !selectedCase || !role || !userCtx) return;
+    if (!mayExportSubmissionDocx({ role, workspaceCase: selectedCase, ctx: userCtx })) return;
     setExportDocxBusy(true);
     setExportDocxError(null);
     try {
       const user = getFirebaseAuth().currentUser;
       if (!user) {
-        setExportDocxError("Please sign in again.");
+        setExportDocxError(ui.errSignInAgain);
         return;
       }
       const result = await fetchSubmissionDocxDownload({
-        submissionId: selected.id,
+        submissionId: selectedCase.id,
         getIdToken: (forceRefresh) => user.getIdToken(!!forceRefresh),
       });
       if (!result.ok) {
-        setExportDocxError(result.error);
+        setExportDocxError(result.error || ui.errExport);
         return;
       }
       triggerBrowserDownload(result.blob, result.filename);
     } catch {
-      setExportDocxError("Network error while exporting.");
+      setExportDocxError(ui.errNetwork);
     } finally {
       setExportDocxBusy(false);
     }
   }
 
   async function exportSelectedToOneDrive() {
-    if (!selectedId || !selected || !role || !userCtx) return;
-    if (!mayExportSubmissionDocx({ role, workspaceCase: selected, ctx: userCtx })) return;
+    if (!selectedId || !selectedCase || !role || !userCtx) return;
+    if (!mayExportSubmissionDocx({ role, workspaceCase: selectedCase, ctx: userCtx })) return;
     setExportOneDriveBusy(true);
     setExportOneDriveError(null);
+    setExportOneDriveDone(false);
     try {
       const user = getFirebaseAuth().currentUser;
       if (!user) {
-        setExportOneDriveError("Please sign in again.");
+        setExportOneDriveError(ui.errSignInAgain);
         return;
       }
       const result = await exportSubmissionToOneDrive({
-        submissionId: selected.id,
+        submissionId: selectedCase.id,
         getIdToken: (forceRefresh) => user.getIdToken(!!forceRefresh),
       });
       if (!result.ok) {
-        setExportOneDriveError(result.error);
+        setExportOneDriveError(result.error || ui.errOneDrive);
         return;
       }
+      setExportOneDriveDone(true);
     } catch {
-      setExportOneDriveError("Network error while uploading to OneDrive.");
+      setExportOneDriveError(ui.errNetwork);
     } finally {
       setExportOneDriveBusy(false);
     }
   }
 
   async function refreshSelectedOneDriveDocx() {
-    if (!selectedId || !selected || !role || !userCtx) return;
-    if (!mayExportSubmissionDocx({ role, workspaceCase: selected, ctx: userCtx })) return;
+    if (!selectedId || !selectedCase || !role || !userCtx) return;
+    if (!mayExportSubmissionDocx({ role, workspaceCase: selectedCase, ctx: userCtx })) return;
     setRefreshOneDriveBusy(true);
     setRefreshOneDriveError(null);
     setRefreshOneDriveDone(false);
     try {
       const user = getFirebaseAuth().currentUser;
-      if (!user) { setRefreshOneDriveError("Please sign in again."); return; }
+      if (!user) {
+        setRefreshOneDriveError(ui.errSignInAgain);
+        return;
+      }
       const token = await user.getIdToken(true);
       const res = await fetch(
-        `/api/admin/submissions/${encodeURIComponent(selected.id)}/refresh-onedrive-docx`,
+        `/api/admin/submissions/${encodeURIComponent(selectedCase.id)}/refresh-onedrive-docx`,
         { method: "POST", headers: { Authorization: `Bearer ${token}` } },
       );
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setRefreshOneDriveError(data?.error ?? "Refresh failed.");
+        setRefreshOneDriveError(errorFromBody(data) ?? ui.errRefresh);
         return;
       }
       setRefreshOneDriveDone(true);
     } catch {
-      setRefreshOneDriveError("Network error during refresh.");
+      setRefreshOneDriveError(ui.errNetwork);
     } finally {
       setRefreshOneDriveBusy(false);
     }
   }
 
   async function confirmAssignOwner() {
-    if (!selected || !assigneeUidDraft.trim() || !role || !mayAssignInUi(role)) return;
+    if (!selectedCase || !assigneeUidDraft.trim() || !role || !mayAssignInUi(role)) return;
     setAssignBusy(true);
     setAssignError(null);
     try {
       const user = getFirebaseAuth().currentUser;
       if (!user) {
-        setAssignError("Please sign in again.");
+        setAssignError(ui.errSignInAgain);
         return;
       }
       const token = await user.getIdToken(true);
       const res = await fetch(
-        `/api/admin/submissions/${encodeURIComponent(selected.id)}/assign-owner`,
+        `/api/admin/submissions/${encodeURIComponent(selectedCase.id)}/assign-owner`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -739,155 +596,113 @@ export function SubmissionsList({
       try {
         body = text.length > 0 ? JSON.parse(text) : null;
       } catch {
-        setAssignError("The server returned an unreadable response.");
+        setAssignError(ui.errUnreadable);
         return;
       }
       if (!res.ok) {
-        const msg =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof (body as { error: unknown }).error === "string"
-            ? (body as { error: string }).error
-            : "Assignment failed.";
-        setAssignError(msg);
+        setAssignError(errorFromBody(body) ?? ui.errAssign);
         return;
       }
       setAssignPanelOpen(false);
+      if (assignRequested) {
+        router.replace(`${basePath}?case=${encodeURIComponent(selectedCase.id)}`);
+      }
     } catch {
-      setAssignError("Network error while assigning.");
+      setAssignError(ui.errNetwork);
     } finally {
       setAssignBusy(false);
     }
   }
 
-  async function runAction(action: SubmissionAuditAction, reviewerNote?: string) {
+  /** Existing reviewerNote write (reviewer-action API, action "save_reviewer_note"). */
+  async function saveReviewerNote() {
     if (!caseDataEnabled || authState.status !== "signedInWorkspace" || !role || !userCtx) return;
     if (!selectedId) return;
     const sel = cases.find((x) => x.id === selectedId);
     if (!sel) return;
-    if (action !== "save_reviewer_note") return;
     if (role === "reviewer" && !isCaseAssignedToWorkspaceUser(sel, userCtx)) {
       return;
     }
-    setActionError(null);
-    setActionPending(true);
+    setNoteError(null);
+    setNotePending(true);
     try {
       const user = getFirebaseAuth().currentUser;
       if (!user) {
-        setActionError("Please sign in again.");
+        setNoteError(ui.errSignInAgain);
         return;
       }
       const token = await user.getIdToken(true);
-      const body: { action: string; reviewerNote?: string } = { action };
-      if (action === "save_reviewer_note") body.reviewerNote = reviewerNote ?? "";
       const res = await fetch(`/api/admin/submissions/${encodeURIComponent(selectedId)}/reviewer-action`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ action: "save_reviewer_note", reviewerNote: noteDraft }),
       });
       if (!res.ok) {
-        let message = "Something went wrong. Please try again.";
-        try {
-          const data: unknown = await res.json();
-          if (
-            typeof data === "object" &&
-            data !== null &&
-            "error" in data &&
-            typeof (data as { error: unknown }).error === "string"
-          ) {
-            message = (data as { error: string }).error;
-          }
-        } catch {
-          /* ignore */
-        }
-        setActionError(message);
+        const data: unknown = await res.json().catch(() => null);
+        setNoteError(errorFromBody(data) ?? ui.errNote);
         return;
       }
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Update failed.");
+      setNoteSavedTick((n) => n + 1);
+    } catch {
+      setNoteError(ui.errNetwork);
     } finally {
-      setActionPending(false);
+      setNotePending(false);
     }
   }
 
   if (!sessionReady) {
     return (
-      <div className="card">
-        <p className="subtext">{labels.loadingSession ?? "Cases will load once your session is ready."}</p>
+      <div className="desk-container desk-container--page">
+        <p className="desk-muted" role="status">{labels.loadingSession}</p>
       </div>
     );
   }
 
   if (!role) {
     return (
-      <div className="card">
-        <p className="subtext">{labels.loadingRole ?? "Your workspace role could not be loaded."}</p>
+      <div className="desk-container desk-container--page">
+        <p className="desk-muted">{labels.loadingRole}</p>
       </div>
     );
   }
 
   if (role === "readonly" && view !== "analytics") {
     return (
-      <div className="card" style={{ padding: "32px 24px" }}>
-        <div className="row-between">
-          <div className="spinner" />
-          <span className="muted" style={{ fontSize: 14 }}>
-            {labels.openingAnalytics ?? "Opening analytics…"}
-          </span>
-        </div>
+      <div className="desk-container desk-container--page">
+        <p className="desk-muted" role="status">{labels.openingAnalytics}</p>
       </div>
     );
   }
 
   if (view === "analytics" && role !== "readonly") {
     return (
-      <div className="card">
-        <p className="subtext">{labels.redirectingAnalytics ?? "Redirecting to your workspace…"}</p>
+      <div className="desk-container desk-container--page">
+        <p className="desk-muted" role="status">{labels.redirectingAnalytics}</p>
       </div>
     );
   }
 
   if (role === "readonly" && view === "analytics") {
+    const tiles = [
+      { label: ui.analyticsReports30d, hint: ui.analyticsReports30dHint },
+      { label: ui.analyticsMedianTriage, hint: ui.analyticsMedianTriageHint },
+      { label: ui.analyticsResolved, hint: ui.analyticsResolvedHint },
+      { label: ui.analyticsActiveReviewers, hint: ui.analyticsActiveReviewersHint },
+    ];
     return (
-      <div className="card stack-16">
-        <div>
-          <div className="header-title">{labels.analyticsTitle ?? "Workspace analytics"}</div>
-          <p className="subtext" style={{ marginTop: 8 }}>
-            {labels.analyticsDesc ?? "Read-only access: summary metrics only. Case lists, full reporter filings, and write actions are hidden for this role."}
-          </p>
-        </div>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
-            gap: 14,
-          }}
-        >
-          {[
-            { label: "Reports (30d)", value: "—", hint: "Connect your warehouse or BigQuery export." },
-            { label: "Median time to triage", value: "—", hint: "Requires case timestamps in reporting." },
-            { label: "Cases resolved", value: "—", hint: "Uses resolved status from submissions." },
-            { label: "Active reviewers", value: "—", hint: "Pull from directory when roster sync ships." },
-          ].map((m) => (
-            <div
-              key={m.label}
-              style={{
-                border: "1px solid var(--border)",
-                borderRadius: 12,
-                padding: 16,
-                background: "color-mix(in oklab, var(--surface) 90%, var(--bg))",
-              }}
-            >
-              <div className="small-muted">{m.label}</div>
-              <div className="page-intro-title" style={{ fontSize: 22, marginTop: 8 }}>
-                {m.value}
+      <div className="desk-container desk-container--page">
+        <div className="desk-card">
+          <h1 className="page-title">{labels.analyticsTitle}</h1>
+          <p className="desk-muted">{labels.analyticsDesc}</p>
+          <div className="analytics-grid">
+            {tiles.map((m) => (
+              <div key={m.label} className="analytics-tile">
+                <div className="desk-muted">{m.label}</div>
+                <div className="analytics-value">—</div>
+                <p className="desk-muted desk-muted--small">{m.hint}</p>
               </div>
-              <p className="small-muted" style={{ margin: "10px 0 0" }}>
-                {m.hint}
-              </p>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -895,328 +710,199 @@ export function SubmissionsList({
 
   if (error) {
     return (
-      <div className="card">
-        <div className="page-intro-title" style={{ fontSize: 18 }}>
-          {labels.errorSomethingWentWrong ?? "Something went wrong"}
+      <div className="desk-container desk-container--page">
+        <div className="desk-card">
+          <h1 className="page-title">{labels.errorSomethingWentWrong}</h1>
+          <p className="desk-muted">{error}</p>
         </div>
-        <p className="subtext" style={{ marginTop: 8 }}>
-          {error}
-        </p>
       </div>
     );
   }
-
-  const selected = selectedId ? cases.find((c) => c.id === selectedId) ?? null : null;
 
   if (view === "team") {
     if (!mayAccessTeamInUi(role)) {
       return (
-        <div className="card stack-16">
-          <div className="header-title">{labels.teamPageTitle}</div>
-          <p className="subtext" style={{ marginTop: 8 }}>{labels.teamRosterLimitedBody}</p>
+        <div className="desk-container desk-container--page">
+          <div className="desk-card">
+            <h1 className="page-title">{labels.teamPageTitle}</h1>
+            <p className="desk-muted">{labels.teamRosterLimitedBody}</p>
+          </div>
         </div>
       );
     }
-    const email =
-      authState.status === "signedInWorkspace" ||
-      authState.status === "signedInNoRole" ||
-      authState.status === "signedInButUnauthorized"
-        ? authState.user.email ?? "You"
-        : "You";
-    const name =
-      authState.status === "signedInWorkspace" ||
-      authState.status === "signedInNoRole" ||
-      authState.status === "signedInButUnauthorized"
-        ? authState.user.displayName || email.split("@")[0]
-        : "Team member";
-    const roleLine =
-      authState.status === "signedInWorkspace" ? ROLE_LABEL[authState.role] : "Not signed in";
-    const selfUid =
-      authState.status === "signedInWorkspace" ||
-      authState.status === "signedInNoRole" ||
-      authState.status === "signedInButUnauthorized"
-        ? authState.user.uid
-        : null;
+    const signedIn = authState.status === "signedInWorkspace";
+    const selfUid = signedIn ? authState.user.uid : null;
+    const selfName = signedIn
+      ? authState.user.displayName?.trim() || nameFromEmail(authState.user.email) || ui.teamMemberFallback
+      : ui.teamMemberFallback;
+    const selfEmail = signedIn ? authState.user.email : null;
+    const selfRole = signedIn ? labels.roleLabels[authState.role] : ui.teamSignedOut;
     // Real workspace members only (from /api/workspace/users); the signed-in user is shown above.
     const teamColleagues = workspaceMembers.filter((m) => m.uid !== selfUid);
 
     return (
-      <div className="card stack-16">
-        <div>
-          <div className="header-title">{labels.teamPageTitle}</div>
-          <p className="subtext" style={{ marginTop: 8 }}>{labels.teamPageIntro}</p>
+      <div className="desk-container desk-container--page">
+        <div className="desk-card team-card">
+          <h1 className="page-title">{labels.teamPageTitle}</h1>
+          <p className="desk-muted">{labels.teamPageIntro}</p>
+
+          <h2 className="desk-card-title">{labels.teamYouLabel}</h2>
+          <div className="team-you">
+            <span className="desk-avatar" aria-hidden="true">{nameInitial(selfName)}</span>
+            <div>
+              <div className="team-name" dir="auto">{selfName}</div>
+              {selfEmail ? <div className="desk-muted" dir="ltr">{selfEmail}</div> : null}
+              <div className="desk-muted">{selfRole}</div>
+            </div>
+          </div>
+
+          <h2 className="desk-card-title">{labels.teamColleaguesLabel}</h2>
+          {membersLoading ? (
+            <p className="desk-muted" role="status">{labels.teamMembersLoading}</p>
+          ) : membersError ? (
+            <div className="desk-alert desk-alert--danger" role="alert">
+              {membersError}
+            </div>
+          ) : teamColleagues.length === 0 ? (
+            <p className="desk-muted">{labels.teamEmptyState}</p>
+          ) : (
+            <ul className="team-list">
+              {teamColleagues.map((m) => {
+                const memberName = m.displayName?.trim() || nameFromEmail(m.email) || "—";
+                const memberRole =
+                  (labels.roleLabels as Record<string, string | undefined>)[m.role] ?? m.role;
+                return (
+                  <li key={m.uid} className="team-row">
+                    <span className="desk-avatar desk-avatar--sm" aria-hidden="true">{nameInitial(memberName)}</span>
+                    <span className="team-name" dir="auto">{memberName}</span>
+                    <span className="desk-muted">{memberRole}</span>
+                    {m.email ? <span className="desk-muted team-email" dir="ltr">{m.email}</span> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <p className="desk-muted desk-muted--small">{labels.teamColleaguesCountNote}</p>
         </div>
-
-        <div className="detail-section-title">{labels.teamYouLabel ?? "You"}</div>
-        <div
-          style={{
-            padding: 16,
-            borderRadius: 12,
-            border: "1px solid var(--border)",
-            background: "color-mix(in oklab, var(--surface) 90%, var(--bg))",
-          }}
-        >
-          <div className="strong">{name}</div>
-          <div className="small-muted" style={{ marginTop: 4 }}>
-            {email}
-          </div>
-          <div className="small-muted" style={{ marginTop: 6 }}>
-            {roleLine}
-          </div>
-        </div>
-
-        <div className="detail-section-title">{labels.teamColleaguesLabel}</div>
-        {membersLoading ? (
-          <p className="subtext" style={{ margin: 0 }}>{labels.teamMembersLoading}</p>
-        ) : membersError ? (
-          <div className="alert alert-danger" role="alert" style={{ margin: 0 }}>
-            {membersError}
-          </div>
-        ) : teamColleagues.length === 0 ? (
-          <p className="subtext" style={{ margin: 0 }}>{labels.teamEmptyState}</p>
-        ) : (
-          <ul className="subtext" style={{ margin: 0, paddingInlineStart: 20, lineHeight: 1.7 }}>
-            {teamColleagues.map((m) => {
-              const memberName = m.displayName?.trim() || m.email?.split("@")[0] || "—";
-              const memberRole =
-                (labels.roleLabels as Record<string, string | undefined>)[m.role] ?? m.role;
-              return (
-                <li key={m.uid}>
-                  <span className="strong" dir="auto">{memberName}</span> — {memberRole}
-                  {m.email ? (
-                    <>
-                      {" · "}
-                      <span className="small-muted" dir="ltr">{m.email}</span>
-                    </>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        <p className="small-muted" style={{ margin: 0 }}>
-          {labels.teamColleaguesCountNote}
-        </p>
       </div>
     );
   }
 
-  const showDecrypt =
-    selected && userCtx && role ? mayShowDecryptUi(role, selected, userCtx) : false;
-  const selectedCaseFiling = selected ? filingByCaseId[selected.id] : undefined;
-  const decryptPanelLoading =
-    showDecrypt &&
-    !!selected?.encryptedPayload?.trim() &&
-    !selectedCaseFiling &&
-    !decryptError;
-  const showAssign = canAssignItem(role);
-  // "Delete report" is hidden for every role until delete also removes the case's
-  // Supabase attachments, its OneDrive folder and the bell alerts that point at it.
-  // The API route (DELETE /api/admin/submissions/[id]/delete) is kept, owner-only.
-  const showDelete = false;
-  const showExportDocx =
-    !!selected &&
-    !!role &&
+  // ── Case page ────────────────────────────────────────────────────────────────
+  if (selectedId) {
+    if (!selectedCase) {
+      return (
+        <div className="desk-container desk-container--page">
+          <div className="desk-card">
+            {cases.length === 0 ? (
+              <p className="desk-muted" role="status">{ui.loadingDesk}</p>
+            ) : (
+              <>
+                <h1 className="page-title">{ui.caseNotFoundTitle}</h1>
+                <p className="desk-muted">{ui.caseNotFoundBody}</p>
+                <Link href={basePath} className="desk-link">
+                  {ui.backToPipeline}
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      );
+    }
+    const c = selectedCase;
+    const filing = filingByCaseId[c.id];
+    const showDecrypt = userCtx ? mayShowDecryptUi(role, c, userCtx) : false;
+    const decryptLoading = showDecrypt && !!c.encryptedPayload?.trim() && !filing && !decryptError;
+    const showExports = !!userCtx && mayExportSubmissionDocx({ role, workspaceCase: c, ctx: userCtx });
+    const showStatusPicker = userCtx ? mayChangeCaseStatusInUi(role, c, userCtx) : false;
+    const canAccept = showStatusPicker && c.status === "incoming" && allowedStatusTargets.includes("raw");
+
+    return (
+      <CasePage
+        key={c.id}
+        item={c}
+        filing={filing}
+        role={role}
+        basePath={basePath}
+        fetchWithAuth={fetchWithAuth}
+        workspaceMembers={workspaceMembers}
+        showDecrypt={showDecrypt}
+        decryptError={decryptError}
+        decryptLoading={decryptLoading}
+        canAccept={canAccept}
+        showStatusPicker={showStatusPicker}
+        allowedStatusTargets={allowedStatusTargets}
+        workflowStatusDraft={workflowStatusDraft}
+        setWorkflowStatusDraft={setWorkflowStatusDraft}
+        workflowBusy={workflowBusy}
+        workflowError={workflowError}
+        onMove={(to) => void updateCaseWorkflowStatus(to, c.id)}
+        notesEnabled={mayEditInternalNotesInUi(role)}
+        noteDraft={noteDraft}
+        setNoteDraft={setNoteDraft}
+        notePending={notePending}
+        noteError={noteError}
+        noteSavedTick={noteSavedTick}
+        onSaveNote={() => void saveReviewerNote()}
+        showAssign={canAssignItem(role)}
+        assignPanelOpen={assignPanelOpen}
+        setAssignPanelOpen={setAssignPanelOpen}
+        membersLoading={membersLoading}
+        membersError={membersError}
+        assigneeUidDraft={assigneeUidDraft}
+        setAssigneeUidDraft={setAssigneeUidDraft}
+        assignBusy={assignBusy}
+        assignError={assignError}
+        onConfirmAssign={() => void confirmAssignOwner()}
+        showPriorityDue={userCtx ? mayChangePriorityScaffoldInUi(role, c, userCtx) : false}
+        showExports={showExports}
+        exportDocxBusy={exportDocxBusy}
+        exportDocxError={exportDocxError}
+        onExportDocx={() => void exportSelectedDocx()}
+        exportOneDriveBusy={exportOneDriveBusy}
+        exportOneDriveError={exportOneDriveError}
+        exportOneDriveDone={exportOneDriveDone}
+        onExportOneDrive={() => void exportSelectedToOneDrive()}
+        refreshOneDriveBusy={refreshOneDriveBusy}
+        refreshOneDriveError={refreshOneDriveError}
+        refreshOneDriveDone={refreshOneDriveDone}
+        onRefreshOneDrive={() => void refreshSelectedOneDriveDocx()}
+      />
+    );
+  }
+
+  // ── Pipeline board ───────────────────────────────────────────────────────────
+  const canMoveOnBoard = (c: WorkspaceCase) =>
     !!userCtx &&
-    mayExportSubmissionDocx({ role, workspaceCase: selected, ctx: userCtx });
-  const showExportOneDrive = showExportDocx;
-  const stageLabel =
-    editorDesk || managingEditorDesk ? labels.stageColumnTitleDesk : labels.stageColumnTitleDefault;
-  const leadLabel =
-    editorDesk || managingEditorDesk ? labels.leadColumnTitleDesk : labels.leadColumnTitleDefault;
-  const priorityLabel = editorDesk || managingEditorDesk ? labels.priorityLabels.columnLabelDesk : labels.priorityLabels.columnLabelDefault;
-
-  const showStatusPicker =
-    selected && userCtx && role ? mayChangeCaseStatusInUi(role, selected, userCtx) : false;
-  const showPriorityScaffold =
-    selected && userCtx && role ? mayChangePriorityScaffoldInUi(role, selected, userCtx) : false;
-  const showResolveArchive =
-    selected && userCtx && role ? mayResolveOrArchiveInUi(role, selected, userCtx) : false;
-  const notesEnabled = mayEditInternalNotesInUi(role);
-
-  const caseWorkspaceClass = [
-    "case-workspace",
-    editorDesk ? "case-workspace--editor-desk" : "",
-    managingEditorDesk ? "case-workspace--managing-editor-desk" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+    c.status === "incoming" &&
+    mayChangeCaseStatusInUi(role, c, userCtx) &&
+    allowedCaseStatusTargets(role, c.status, c, userCtx).includes("raw");
 
   return (
     <>
-      {/* Compact stage-count strip — replaces the old hero + exec-overview blocks */}
-      {managingEditorDesk ? (
-        <nav className="desk-stats-strip" aria-label="Stage overview">
-          {labels.workflow.stageOrder.map((status) => {
-            const isActive = view === status;
-            const href = `${deskBasePath}?view=${status}`;
-            return (
-              <Link
-                key={status}
-                href={href}
-                className={`desk-stat-pill${isActive ? " is-active" : ""}`}
-                data-stage={status}
-              >
-                <span className="desk-stat-icon" aria-hidden="true"><StatIcon stage={status} /></span>
-                <span className="desk-stat-value">
-                  {stageCounts[status as CaseStatus] ?? 0}
-                </span>
-                <span className="desk-stat-label">
-                  {labels.caseStatusLabels[status as CaseStatus]}
-                </span>
-              </Link>
-            );
-          })}
-
-          {/* Urgent KPI pill — display-only */}
-          {urgentCount > 0 && (
-            <span className="desk-stat-pill desk-stat-pill--urgent" data-stage="urgent" aria-label={`${urgentCount} urgent cases`}>
-              <span className="desk-stat-icon" aria-hidden="true"><StatIcon stage="urgent" /></span>
-              <span className="desk-stat-value">{urgentCount}</span>
-              <span className="desk-stat-label">{labels.priorityLabels?.urgent ?? "Urgent"}</span>
-            </span>
-          )}
-        </nav>
-      ) : null}
-
-      <div className={caseWorkspaceClass}>
-      <div className="case-board">
-        {cases.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-state-title">
-              {editorDesk
-                ? labels.emptyNoCasesTitleEditor
-                : managingEditorDesk
-                  ? labels.emptyNoCasesTitleManagingEditor
-                  : labels.emptyNoCasesTitleDefault}
-            </p>
-            <p className="subtext" style={{ margin: 0 }}>
-              {editorDesk
-                ? labels.emptyNoCasesBodyEditor
-                : managingEditorDesk
-                  ? labels.emptyNoCasesBodyManagingEditor
-                  : labels.emptyNoCasesBodyDefault}
-            </p>
+      <BoardHero openCount={openCount} incomingCount={incomingCount} />
+      {cases.length === 0 ? (
+        <div className="desk-container board-wrap">
+          <div className="desk-card board-empty">
+            <h2 className="desk-card-title">{ui.boardEmptyTitle}</h2>
+            <p className="desk-muted">{ui.boardEmptyBody}</p>
           </div>
-        ) : roleFilteredCases.length === 0 && role === "reviewer" ? (
-          <div className="empty-state">
-            <p className="empty-state-title">{labels.emptyReviewerNothingAssignedTitle}</p>
-            <p className="subtext" style={{ margin: 0 }}>{labels.emptyReviewerNothingAssignedBody}</p>
-          </div>
-        ) : roleFilteredCases.length === 0 && role === "intake" ? (
-          <div className="empty-state">
-            <p className="empty-state-title">{labels.intakeEmptyTitle}</p>
-            <p className="subtext" style={{ margin: 0 }}>
-              {labels.intakeEmptyBeforeStates}
-              <span className="strong">{labels.intakeEmptyStateNewLabel}</span>
-              {labels.intakeEmptyOrWord}
-              <span className="strong">{labels.intakeEmptyStateTriageLabel}</span>
-              {labels.intakeEmptyAfterStates}
-            </p>
-          </div>
-        ) : filteredCases.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-state-title">{viewConfig?.emptyTitle ?? labels.viewEmptyDefaultTitle}</p>
-            <p className="subtext" style={{ margin: 0 }}>
-              {viewConfig?.emptyBody ?? labels.viewEmptyDefaultBody}
-            </p>
-          </div>
-        ) : (
-          <div className="case-accordion">
-            {filteredCases.map((c) => {
-              const isExpanded = c.id === selectedId;
-              return (
-                <div key={c.id} className={`card-row${isExpanded ? " card-row--expanded" : ""}`}>
-                  <ItemCard
-                    submission={c}
-                    decryptedFiling={filingByCaseId[c.id]}
-                    selected={isExpanded}
-                    editorDesk={editorDesk}
-                    managingEditorDesk={managingEditorDesk}
-                    coverImageUrl={editorialCoverByCaseId.get(c.id)}
-                    onSelect={() => setSelectedId(isExpanded ? null : c.id)}
-                  />
-                  {isExpanded && (
-                    <div className="card-detail-expand">
-                      <ItemDetailPanel
-                        selected={selected}
-                        selectedCaseFiling={selectedCaseFiling}
-                        role={role}
-                        editorDesk={editorDesk}
-                        managingEditorDesk={managingEditorDesk}
-                        scaffoldMessage={scaffoldMessage}
-                        setScaffoldMessage={setScaffoldMessage}
-                        showDecrypt={showDecrypt}
-                        decryptError={decryptError}
-                        decryptPanelLoading={decryptPanelLoading}
-                        stageLabel={stageLabel}
-                        leadLabel={leadLabel}
-                        priorityLabel={priorityLabel}
-                        notesEnabled={notesEnabled}
-                        noteDraft={noteDraft}
-                        setNoteDraft={setNoteDraft}
-                        actionPending={actionPending}
-                        actionError={actionError}
-                        onSaveNote={() => runAction("save_reviewer_note", noteDraft)}
-                        showAssign={showAssign}
-                        assignPanelOpen={assignPanelOpen}
-                        setAssignPanelOpen={setAssignPanelOpen}
-                        membersLoading={membersLoading}
-                        membersError={membersError}
-                        workspaceMembers={workspaceMembers}
-                        assigneeUidDraft={assigneeUidDraft}
-                        setAssigneeUidDraft={setAssigneeUidDraft}
-                        assignBusy={assignBusy}
-                        assignError={assignError}
-                        onConfirmAssignOwner={() => void confirmAssignOwner()}
-                        showPriorityScaffold={showPriorityScaffold}
-                        showResolveArchive={showResolveArchive}
-                        onResolve={() => void updateCaseWorkflowStatus("reviewed")}
-                        onArchive={() => void updateCaseWorkflowStatus("designed")}
-                        showDelete={showDelete}
-                        deleteConfirmOpen={deleteConfirmOpen}
-                        setDeleteConfirmOpen={setDeleteConfirmPanelOpen}
-                        deleteBusy={deleteBusy}
-                        deleteError={deleteError}
-                        onDeletePermanently={() => void deleteSubmissionPermanently()}
-                        showExportDocx={showExportDocx}
-                        exportDocxBusy={exportDocxBusy}
-                        exportDocxError={exportDocxError}
-                        onExportDocx={() => void exportSelectedDocx()}
-                        showExportOneDrive={showExportOneDrive}
-                        exportOneDriveBusy={exportOneDriveBusy}
-                        exportOneDriveError={exportOneDriveError}
-                        onExportOneDrive={() => void exportSelectedToOneDrive()}
-                        showRefreshOneDrive={showExportOneDrive && !!selected?.onedriveItemId}
-                        refreshOneDriveBusy={refreshOneDriveBusy}
-                        refreshOneDriveError={refreshOneDriveError}
-                        refreshOneDriveDone={refreshOneDriveDone}
-                        onRefreshOneDrive={() => void refreshSelectedOneDriveDocx()}
-                        showStatusPicker={showStatusPicker}
-                        allowedStatusTargets={allowedStatusTargets}
-                        workflowStatusDraft={workflowStatusDraft}
-                        setWorkflowStatusDraft={(v) => setWorkflowStatusDraft(v)}
-                        workflowBusy={workflowBusy}
-                        workflowError={workflowError}
-                        onApplyWorkflowStatus={() => {
-                          if (!workflowStatusDraft) return;
-                          void updateCaseWorkflowStatus(workflowStatusDraft);
-                        }}
-                        isOpen={isExpanded}
-                        onClose={() => setSelectedId(null)}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-
-      {/* Run Sheet and Unclaimed sections removed — layout is cards + detail only */}
+        </div>
+      ) : (
+        <PipelineBoard
+          cases={boardCases}
+          filingByCaseId={filingByCaseId}
+          filter={boardFilter}
+          basePath={basePath}
+          canAccept={canMoveOnBoard}
+          canAssign={canAssignItem(role)}
+          acceptingId={workflowBusyId}
+          busy={workflowBusy}
+          error={workflowError}
+          onAccept={(id) => void updateCaseWorkflowStatus("raw", id)}
+        />
+      )}
     </>
   );
 }
