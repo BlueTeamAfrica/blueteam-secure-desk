@@ -674,7 +674,7 @@ export const arLabels: Partial<OrgLabels> = {
     markAllRead: "تعليم الكل كمقروء",
     assignedTitle: "تم إسناد مادة",
     assignedBody: "تم تعيينك على المادة {ref}.",
-    designedTitle: "مادة جاهزة للنشر",
+    designedTitle: "اكتمل تصميم مادة",
     designedBody: "المادة {ref} جاهزة للنشر.",
     emailSubjectAssigned: "تم تعيينك على المادة {ref}",
     emailSubjectDesigned: "المادة {ref} جاهزة للنشر",
