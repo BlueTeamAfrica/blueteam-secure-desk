@@ -93,6 +93,15 @@ function pickBody(submission: WorkspaceCase, filing?: DecryptedFilingReadout): s
 /**
  * Title for exports / filenames when the dashboard resolver would otherwise surface a generic placeholder.
  */
+/**
+ * The real story title (decrypted payload title, else the doc title), or null when only a
+ * generic placeholder ("New incoming report", empty, …) is available. Used for notifications.
+ */
+export function getRealSubmissionTitle(display: SubmissionDisplay): string | null {
+  const t = clean(display.displayTitle);
+  return t && !isPlaceholderTitle(t) ? t : null;
+}
+
 export function getSubmissionExportTitle(display: SubmissionDisplay): string {
   if (!isPlaceholderTitle(display.displayTitle)) return display.displayTitle;
   const ref = clean(display.displayRef);

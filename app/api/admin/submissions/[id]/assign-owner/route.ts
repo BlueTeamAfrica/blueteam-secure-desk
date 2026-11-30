@@ -10,6 +10,7 @@ import { fetchWorkspaceRole } from "@/app/_lib/server/workspaceRole";
 import { isWorkspaceUserActive, type WorkspaceUserProfile } from "@/app/_lib/workspace/userProfile";
 import { refreshSubmissionDocxInOneDrive } from "@/app/_lib/server/submissionOneDriveSyncServer";
 import { notifyAssignment } from "@/app/_lib/server/notifications";
+import { resolveCaseTitleServer } from "@/app/_lib/server/caseTitleServer";
 import { referenceFromId, normalizeSubmissionToCase } from "@/app/_lib/caseWorkspaceModel";
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -108,12 +109,13 @@ export async function POST(request: NextRequest, context: RouteParams) {
     // source of truth for CASE-XXXXX format and is always consistent.
     const caseRef = referenceFromId(id);
     const workspaceCase = normalizeSubmissionToCase(id, subSnap.data() ?? {});
-    const caseTitle = workspaceCase.title.trim() || undefined;
     // after(): runs once the response is sent, but Vercel keeps the function alive until it
     // finishes (waitUntil), so the bell write and email can no longer be cut off by a freeze.
     after(async () => {
       console.log("[assign-owner] notifyAssignment start path=notifications/{uid}/items");
       try {
+        // Story title, decrypted server-side like the case page; null ⇒ the case reference is shown.
+        const caseTitle = resolveCaseTitleServer(workspaceCase);
         await notifyAssignment({ caseId: id, caseRef, caseTitle, assigneeUid: uid, actorUid: admin.uid, actorEmail: admin.adminEmail });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

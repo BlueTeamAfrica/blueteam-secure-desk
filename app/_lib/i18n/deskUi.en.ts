@@ -23,8 +23,8 @@ export const deskUiEn = {
   signOut: "Sign out",
 
   // ── Bell (rendered at display time from notification type + data) ────────────
-  bellAssigned: "You were assigned {id}",
-  bellDesigned: "{id} is designed",
+  bellAssigned: "Assigned to you: {title}",
+  bellDesigned: "Designed: {title}",
   bellNewSubmission: "A new story arrived at the desk",
 
   // ── Auth gate ────────────────────────────────────────────────────────────────

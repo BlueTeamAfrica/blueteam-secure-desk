@@ -18,9 +18,14 @@ import { loadWorkspaceCaseForSubmission } from "@/app/_lib/server/submissionCase
 import { getSupabaseAdmin } from "@/app/_lib/server/supabaseAdmin";
 import { getValidWorkspaceAccessToken } from "@/app/_lib/server/workspaceOneDriveToken";
 import {
-  type GraphFileItem,
+  type DriveItemDetails,
+  graphCreateChildFolder,
   graphEnsureFolder,
-  graphUploadFile,
+  graphGetItemDetailsById,
+  graphGetItemDetailsByPath,
+  graphMoveItemToParent,
+  graphUploadFileToFolder,
+  oneDriveErrorType,
 } from "@/app/_lib/server/workspaceOneDriveGraph";
 
 // ─── Workspace locale for DOCX generation ───────────────────────────────────
@@ -29,6 +34,22 @@ import {
 const WORKSPACE_DOCX_LOCALE = (getWorkspaceConfig().locale || "en") as "en" | "ar";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
+//
+// Layout in OneDrive (one folder per case, always inside its current stage folder):
+//
+//   <root>/<stage>/<case folder>/
+//     <Title>.docx        ← metadata summary, regenerated on moves and refreshes
+//     <attachment files>  ← every reporter attachment, uploaded once when the folder is created
+//
+// The case folder's driveItem ID is stored on the submission as `onedriveItemId`, its name as
+// `onedriveFilename`, the DOCX name as `onedriveDocxFilename`. A stage move is ONE Graph PATCH of
+// the folder's parentReference, so everything inside moves with it.
+
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/** Firestore field holding a short-lived "creating the case folder" claim (epoch ms). */
+const FOLDER_LOCK_FIELD = "onedriveFolderLockUntil";
+const FOLDER_LOCK_MS = 90_000;
 
 /** True when the workspace OneDrive integration is configured and enabled. */
 function isOneDriveEnabled(): boolean {
@@ -36,50 +57,43 @@ function isOneDriveEnabled(): boolean {
   return cfg.exportProvider === "oneDrive" || (cfg.oneDrive?.enabled === true);
 }
 
-/**
- * Build the drive-relative folder path for a given stage: "<root>/<stage>".
- * Root and stage names come only from integrations.oneDrive in the workspace config,
- * regardless of exportProvider (exportProvider controls the UI export adapter; this
- * sync runs independently).
- */
-function buildStageFolderPath(status: CaseStatus): string {
-  return oneDriveStageFolderPath(status);
+/** Every stage that has a folder, in workflow order. */
+function allStages(): CaseStatus[] {
+  const map = getWorkspaceConfig().integrations.oneDrive?.stageFolderMap ?? {};
+  return Object.keys(map) as CaseStatus[];
+}
+
+function uniqueStages(list: Array<CaseStatus | null | undefined>): CaseStatus[] {
+  return [...new Set(list.filter((s): s is CaseStatus => !!s))];
+}
+
+function decryptFiling(workspaceCase: WorkspaceCase): ReturnType<typeof extractDecryptedFiling> | undefined {
+  const enc = workspaceCase.encryptedPayload?.trim();
+  if (!enc) return undefined;
+  try {
+    return extractDecryptedFiling(decryptEncryptedPayloadFieldToJson(enc));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Build the drive path for a submission's subfolder: "<root>/<stage>/<case folder>".
- *
- * All files for a submission (DOCX + attachments) live inside this subfolder.
- * Moving a stage = moving this subfolder, which carries all contents with it.
- */
-function buildSubmissionFolderPath(status: CaseStatus, folderName: string): string {
-  const safeName = oneDrivePathSegment(folderName, { maxLen: 60, fallback: "case" });
-  return `${buildStageFolderPath(status)}/${safeName}`;
-}
-
-/**
- * Derive the OneDrive subfolder name for a submission.
+ * Derive the OneDrive case folder name for a submission.
  *
  * Priority:
  *  1. Decrypted report title (server-side decrypt, most descriptive)
  *  2. Case reference code (always available without decryption)
  *  3. `case-{last6chars}` fallback
  */
-async function buildFolderName(
+function buildFolderName(
   submissionId: string,
   display: ReturnType<typeof getSubmissionDisplay>,
-  encryptedPayload?: string | null,
-): Promise<string> {
-  if (encryptedPayload?.trim()) {
-    try {
-      const json = decryptEncryptedPayloadFieldToJson(encryptedPayload);
-      const filing = extractDecryptedFiling(json);
-      const title = filing?.title?.trim();
-      if (title) return oneDrivePathSegment(title, { maxLen: 60, fallback: "case" });
-    } catch { /* fall through to ref fallback */ }
-  }
+  decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined,
+): string {
+  const title = decryptedFiling?.title?.trim();
+  if (title) return oneDrivePathSegment(title, { maxLen: 60, fallback: "case" });
   const ref = display.displayRef?.trim();
-  return ref && ref.length > 0 ? ref : `case-${submissionId.slice(-6)}`;
+  return ref && ref.length > 0 ? oneDrivePathSegment(ref, { maxLen: 60, fallback: "case" }) : `case-${submissionId.slice(-6)}`;
 }
 
 /**
@@ -98,183 +112,273 @@ async function downloadAttachmentFromSupabase(storagePath: string): Promise<Uint
   }
 }
 
+function attachmentsFor(
+  workspaceCase: WorkspaceCase,
+  decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined,
+): SubmissionAttachment[] {
+  // Prefer decrypted filing attachments (most complete); fall back to Firestore-level.
+  return (decryptedFiling?.attachments?.length ?? 0) > 0
+    ? (decryptedFiling?.attachments ?? [])
+    : (workspaceCase.attachments ?? []);
+}
+
 /**
- * Upload all attachments for a submission into an existing OneDrive subfolder.
+ * Upload ALL attachments into the case folder (addressed by folder ID).
  * Skips attachments that fail to download or have no storagePath.
  * Returns the count of successfully uploaded attachments.
  */
-async function uploadAttachmentsToFolder(args: {
+async function uploadAttachmentsIntoFolder(args: {
   accessToken: string;
-  folderPath: string;
+  folderId: string;
   attachments: SubmissionAttachment[];
 }): Promise<number> {
   let uploaded = 0;
   for (const att of args.attachments) {
     if (!att.storagePath?.trim()) continue;
-    // Use original filename; sanitize for OneDrive path safety only.
-    const safeName = oneDrivePathSegment(att.name || att.id || "attachment", { maxLen: 120, fallback: "attachment" });
-    const filePath = `${args.folderPath}/${safeName}`;
+    // Original filename; sanitised for OneDrive only.
+    const filename = oneDrivePathSegment(att.name || att.id || "attachment", { maxLen: 120, fallback: "attachment" });
     const bytes = await downloadAttachmentFromSupabase(att.storagePath);
     if (!bytes) continue; // download failed — skip silently
     try {
-      await graphUploadFile({
+      await graphUploadFileToFolder({
         accessToken: args.accessToken,
-        drivePath: filePath,
+        folderId: args.folderId,
+        filename,
         bytes,
         mimeType: att.mimeType ?? "application/octet-stream",
       });
       uploaded++;
     } catch {
-      // Individual attachment upload failure must not block the rest.
+      /* skip this file; the rest still upload */
     }
   }
   return uploaded;
 }
 
 /**
- * Create a fresh stage subfolder for a submission and populate it with:
- * 1. A fresh metadata DOCX reflecting currentStatus
- * 2. The reporter's DOCX attachment (if one exists in the payload or attachments)
- *
- * Returns the created folder's OneDrive item or null on failure.
+ * (Re)generate the metadata DOCX and write it into the case folder, by folder ID.
+ * Always the same filename (stored `onedriveDocxFilename` when present), so it is overwritten in
+ * place and never duplicated. Returns the filename used.
  */
-async function createStageFolder(args: {
+async function writeCaseDocx(args: {
   accessToken: string;
-  submissionId: string;
+  folderId: string;
   workspaceCase: WorkspaceCase;
   decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined;
-  currentStatus: CaseStatus;
-  folderName: string;
-  actor: { uid: string; role: string };
-  actionLabel: string;
-}): Promise<{ folder: GraphFileItem; docxFilename: string } | null> {
-  const { accessToken, submissionId, workspaceCase, decryptedFiling, currentStatus, folderName, actor, actionLabel } = args;
-
-  const folderPath = buildSubmissionFolderPath(currentStatus, folderName);
-  const folder = await graphEnsureFolder({ accessToken, folderPath });
-
-  const display = getSubmissionDisplay({ submission: { ...workspaceCase, status: currentStatus }, decryptedFiling });
-  const item = mapSubmissionToItem({ submission: { ...workspaceCase, status: currentStatus }, decryptedFiling });
-
-  // Upload metadata DOCX
-  const docxFilename = workspaceCase.onedriveDocxFilename
-    || buildExportDocxFilename(display)
-    || asciiFallbackExportFilename(display);
-
+  status: CaseStatus;
+  lastChangedBy?: { uid: string; role: string; action: string };
+}): Promise<string> {
+  const submission = { ...args.workspaceCase, status: args.status };
+  const display = getSubmissionDisplay({ submission, decryptedFiling: args.decryptedFiling });
+  const item = mapSubmissionToItem({ submission, decryptedFiling: args.decryptedFiling });
+  const docxFilename =
+    args.workspaceCase.onedriveDocxFilename ||
+    buildExportDocxFilename(display) ||
+    asciiFallbackExportFilename(display);
   const buffer = await buildSubmissionDocxBuffer({
-    submission: { ...workspaceCase, status: currentStatus },
+    submission,
     display,
     item,
     generatedAtIso: new Date().toISOString(),
     locale: WORKSPACE_DOCX_LOCALE,
-    lastChangedBy: { uid: actor.uid, role: actor.role, action: actionLabel },
+    ...(args.lastChangedBy ? { lastChangedBy: args.lastChangedBy } : {}),
   });
-
-  await graphUploadFile({
-    accessToken,
-    drivePath: `${folderPath}/${docxFilename}`,
+  await graphUploadFileToFolder({
+    accessToken: args.accessToken,
+    folderId: args.folderId,
+    filename: docxFilename,
     bytes: new Uint8Array(buffer),
-    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    mimeType: DOCX_MIME,
   });
-
-  // Upload DOCX attachments only — PDFs and other files stay in the incoming/ folder.
-  const allAttachments = (decryptedFiling?.attachments?.length ?? 0) > 0
-    ? (decryptedFiling?.attachments ?? [])
-    : (workspaceCase.attachments ?? []);
-
-  const docxAttachments = allAttachments.filter(
-    (a) =>
-      a.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-      a.name?.toLowerCase().endsWith(".docx"),
-  );
-
-  if (docxAttachments.length > 0) {
-    await uploadAttachmentsToFolder({
-      accessToken,
-      folderPath,
-      attachments: docxAttachments,
-    });
-  }
-
-  // Suppress unused variable warning — submissionId reserved for future logging.
-  void submissionId;
-
-  return { folder, docxFilename };
+  return docxFilename;
 }
 
-/** Build the full drive path for a file: folderPath/filename */
-function buildFileDrivePath(status: CaseStatus, filename: string): string {
-  return `${buildStageFolderPath(status)}/${filename}`;
+/** ID of the stage folder "<root>/<stage>", created when missing. */
+async function stageFolderId(accessToken: string, status: CaseStatus): Promise<string> {
+  const folder = await graphEnsureFolder({ accessToken, folderPath: oneDriveStageFolderPath(status) });
+  return folder.id;
 }
 
 /**
- * Regenerate and re-upload the metadata DOCX inside an existing submission subfolder.
- *
- * Called after every move (dashboard→OneDrive direction) and after every
- * stage change detected by pull-sync (OneDrive→dashboard direction) so the
- * DOCX always reflects current submission data.
- *
- * Non-fatal: any failure is swallowed so it never blocks the move/sync.
- * Only applies to subfolder-style exports (folderName without .docx extension).
+ * Find the existing case folder:
+ *  1. by the stored driveItem ID (works even if someone renamed or moved it);
+ *  2. else by its expected path — the stored folder name inside each stage folder, the most
+ *     likely stages first.
+ * Returns null only when it really isn't there (deleted, or never created). Transient Graph
+ * errors throw instead, so they never cause a duplicate folder.
  */
-async function refreshDocxInFolder(args: {
+async function findCaseFolder(
+  accessToken: string,
+  workspaceCase: WorkspaceCase,
+  likelyStages: CaseStatus[],
+): Promise<DriveItemDetails | null> {
+  if (workspaceCase.onedriveItemId) {
+    const byId = await graphGetItemDetailsById({ accessToken, itemId: workspaceCase.onedriveItemId });
+    if (byId?.isFolder) return byId;
+  }
+  const name = workspaceCase.onedriveFilename?.trim();
+  // Legacy exports stored a bare .docx (no case folder) — nothing to find by path.
+  if (!name || name.toLowerCase().endsWith(".docx")) return null;
+  const segment = oneDrivePathSegment(name, { maxLen: 60, fallback: "case" });
+  for (const stage of uniqueStages([...likelyStages, ...allStages()])) {
+    const hit = await graphGetItemDetailsByPath({
+      accessToken,
+      drivePath: `${oneDriveStageFolderPath(stage)}/${segment}`,
+    });
+    if (hit?.isFolder) return hit;
+  }
+  return null;
+}
+
+/** Claims the right to create this case's folder (Firestore transaction). */
+async function claimFolderCreation(submissionId: string): Promise<boolean> {
+  const db = getAdminFirestore();
+  const ref = db.collection("submissions").doc(submissionId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const until = snap.get(FOLDER_LOCK_FIELD);
+    if (typeof until === "number" && until > Date.now()) return false;
+    tx.update(ref, { [FOLDER_LOCK_FIELD]: Date.now() + FOLDER_LOCK_MS });
+    return true;
+  });
+}
+
+async function releaseFolderClaim(submissionId: string): Promise<void> {
+  try {
+    await getAdminFirestore()
+      .collection("submissions")
+      .doc(submissionId)
+      .update({ [FOLDER_LOCK_FIELD]: FieldValue.delete() });
+  } catch {
+    /* lock expires on its own */
+  }
+}
+
+class CaseFolderBusyError extends Error {
+  constructor() {
+    super("Another request is creating this case's OneDrive folder. Try again in a moment.");
+    this.name = "CaseFolderBusyError";
+  }
+}
+
+/**
+ * Returns the case's ONE folder, creating it (with the DOCX and every attachment) only when it
+ * cannot be found. Creation is guarded by a Firestore claim so two concurrent requests never
+ * create two folders: the loser waits for the winner's folder ID and uses that.
+ * New folders go into the stage the case is in NOW (re-read from Firestore).
+ */
+async function ensureCaseFolder(args: {
   accessToken: string;
   submissionId: string;
-  status: CaseStatus;
-  folderName: string;
-  lastChangedBy?: { uid: string; role: string; action: string };
-}): Promise<void> {
-  // Legacy DOCX-style exports (onedriveFilename ends with .docx) have no subfolder.
-  if (args.folderName.toLowerCase().endsWith(".docx")) return;
+  likelyStages: CaseStatus[];
+}): Promise<{ folder: DriveItemDetails; created: boolean }> {
+  const { accessToken, submissionId } = args;
+  const initial = await loadWorkspaceCaseForSubmission(submissionId);
+  if (!initial) throw new Error("Submission not found.");
 
-  const workspaceCase = await loadWorkspaceCaseForSubmission(args.submissionId);
-  if (!workspaceCase) return;
+  const found = await findCaseFolder(accessToken, initial, args.likelyStages);
+  if (found) return { folder: found, created: false };
 
-  let decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined;
-  const enc = workspaceCase.encryptedPayload?.trim();
-  if (enc) {
-    try {
-      const json = decryptEncryptedPayloadFieldToJson(enc);
-      decryptedFiling = extractDecryptedFiling(json);
-    } catch { /* skip */ }
+  if (!(await claimFolderCreation(submissionId))) {
+    // Someone else is creating it: wait for their folder ID (up to ~12 s).
+    for (let i = 0; i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const latest = await loadWorkspaceCaseForSubmission(submissionId);
+      if (latest?.onedriveItemId && latest.onedriveItemId !== initial.onedriveItemId) {
+        const theirs = await findCaseFolder(accessToken, latest, args.likelyStages);
+        if (theirs) return { folder: theirs, created: false };
+      }
+    }
+    throw new CaseFolderBusyError();
   }
 
-  // Override status with the caller-supplied currentStatus so the DOCX reflects
-  // the new stage, not the stale Firestore value at the time of this call.
-  const caseWithCurrentStatus = { ...workspaceCase, status: args.status };
-  const display = getSubmissionDisplay({ submission: caseWithCurrentStatus, decryptedFiling });
-  const item = mapSubmissionToItem({ submission: caseWithCurrentStatus, decryptedFiling });
+  try {
+    // Re-read under the claim: a concurrent request may have finished just before we claimed.
+    const wc = (await loadWorkspaceCaseForSubmission(submissionId)) ?? initial;
+    if (wc.onedriveItemId !== initial.onedriveItemId) {
+      const theirs = await findCaseFolder(accessToken, wc, args.likelyStages);
+      if (theirs) {
+        await releaseFolderClaim(submissionId);
+        return { folder: theirs, created: false };
+      }
+    }
 
-  // Use the stored DOCX filename so we always overwrite the same file.
-  // Recomputing with buildExportDocxFilename would produce a different name if
-  // the title or date changed, creating a second file instead of updating the first.
-  const docxFilename =
-    workspaceCase.onedriveDocxFilename ||
-    buildExportDocxFilename(display) ||
-    asciiFallbackExportFilename(display);
+    const decryptedFiling = decryptFiling(wc);
+    const display = getSubmissionDisplay({ submission: wc, decryptedFiling });
+    const parentId = await stageFolderId(accessToken, wc.status);
+    // conflictBehavior "rename": a same-named folder (another case with the same title) is never
+    // reused or overwritten — this case gets "name 1".
+    const folder = await graphCreateChildFolder({
+      accessToken,
+      parentId,
+      name: buildFolderName(submissionId, display, decryptedFiling),
+    });
+    const docxFilename = await writeCaseDocx({
+      accessToken,
+      folderId: folder.id,
+      workspaceCase: { ...wc, onedriveDocxFilename: null },
+      decryptedFiling,
+      status: wc.status,
+    });
+    await uploadAttachmentsIntoFolder({
+      accessToken,
+      folderId: folder.id,
+      attachments: attachmentsFor(wc, decryptedFiling),
+    });
 
-  const folderPath = buildSubmissionFolderPath(args.status, args.folderName);
+    await getAdminFirestore()
+      .collection("submissions")
+      .doc(submissionId)
+      .update({
+        onedriveItemId: folder.id,
+        onedriveWebUrl: folder.webUrl ?? null,
+        onedriveFilename: folder.name,
+        onedriveDocxFilename: docxFilename,
+        onedriveLastSyncedAt: FieldValue.serverTimestamp(),
+        [FOLDER_LOCK_FIELD]: FieldValue.delete(),
+      });
+    return { folder: { ...folder, parentId: folder.parentId ?? parentId }, created: true };
+  } catch (e) {
+    await releaseFolderClaim(submissionId);
+    throw e;
+  }
+}
 
-  const buffer = await buildSubmissionDocxBuffer({
-    submission: caseWithCurrentStatus,
-    display,
-    item,
-    generatedAtIso: new Date().toISOString(),
-    locale: WORKSPACE_DOCX_LOCALE,
-    lastChangedBy: args.lastChangedBy,
-  });
+/**
+ * Puts the case folder into the stage folder of the case's CURRENT status, with single PATCH
+ * moves. Re-reads the status after each move, so if two stage changes race, the folder ends in
+ * the stage of the last change ("last stage wins"). Returns the folder and whether it moved.
+ */
+async function placeFolderInCurrentStage(args: {
+  accessToken: string;
+  submissionId: string;
+  folder: DriveItemDetails;
+  fallbackStatus: CaseStatus;
+}): Promise<{ folder: DriveItemDetails; moved: boolean; status: CaseStatus }> {
+  let folder = args.folder;
+  let moved = false;
+  let status = args.fallbackStatus;
+  for (let i = 0; i < 3; i++) {
+    const latest = await loadWorkspaceCaseForSubmission(args.submissionId);
+    status = latest?.status ?? args.fallbackStatus;
+    const parentId = await stageFolderId(args.accessToken, status);
+    if (folder.parentId === parentId) break;
+    folder = await graphMoveItemToParent({
+      accessToken: args.accessToken,
+      itemId: folder.id,
+      newParentId: parentId,
+      currentName: folder.name,
+    });
+    if (!folder.parentId) folder = { ...folder, parentId };
+    moved = true;
+  }
+  return { folder, moved, status };
+}
 
-  await graphUploadFile({
-    accessToken: args.accessToken,
-    drivePath: `${folderPath}/${docxFilename}`,
-    bytes: new Uint8Array(buffer),
-    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  });
-
-  await getAdminFirestore()
-    .collection("submissions")
-    .doc(args.submissionId)
-    .update({ onedriveLastSyncedAt: FieldValue.serverTimestamp() });
+function safeReason(e: unknown, fallback: string): string {
+  if (e instanceof CaseFolderBusyError) return e.message;
+  if (e instanceof Error && e.name === "GraphRequestError") return e.message; // status + code only
+  return fallback;
 }
 
 // ─── Public API ─────────────────────────────────────────────────────────────
@@ -284,18 +388,13 @@ export type OneDriveSyncResult =
   | { ok: false; reason: string };
 
 /**
- * Push a submission to OneDrive: creates a subfolder named by case reference,
- * uploads the metadata DOCX (named with the report title) and all attachments
- * (with their original filenames) into that subfolder.
+ * Push a new submission to OneDrive: creates its case folder in the current stage with the
+ * metadata DOCX and all attachments.
  *
- * Folder structure:
- *   {root}/{stage}/{CASE-REF}/
- *     {Title}.docx          ← metadata summary
- *     original-name.jpg     ← reporter attachments as-is
- *     audio-clip.mp3
- *
- * - If already synced (onedriveItemId set), skips unless `force: true`.
- * - Decrypts the payload server-side (no UI permission gate needed here).
+ * - If already synced (onedriveItemId set), skips unless `force: true`. This is called for every
+ *   case on each board load, so the skip must stay cheap (no Graph call).
+ * - With `force`, re-uploads the DOCX and attachments into the EXISTING case folder (found by ID
+ *   or path); a folder is only created when none exists.
  */
 export async function pushSubmissionToOneDrive(
   submissionId: string,
@@ -304,92 +403,49 @@ export async function pushSubmissionToOneDrive(
   if (!isOneDriveEnabled()) {
     return { ok: false, reason: "OneDrive integration is not enabled for this workspace." };
   }
-
   const accessToken = await getValidWorkspaceAccessToken();
   if (!accessToken) {
     return { ok: false, reason: "OneDrive is not connected. Connect it in workspace settings." };
   }
-
   const workspaceCase = await loadWorkspaceCaseForSubmission(submissionId);
-  if (!workspaceCase) {
-    return { ok: false, reason: "Submission not found." };
-  }
+  if (!workspaceCase) return { ok: false, reason: "Submission not found." };
 
-  // Skip if already synced (unless forced).
   if (workspaceCase.onedriveItemId && !opts.force) {
     return { ok: true, action: "skipped", webUrl: workspaceCase.onedriveWebUrl };
   }
 
-  // Decrypt payload — needed for title, body, and attachments stored in the payload.
-  let decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined;
-  const enc = workspaceCase.encryptedPayload?.trim();
-  if (enc) {
-    try {
-      const json = decryptEncryptedPayloadFieldToJson(enc);
-      decryptedFiling = extractDecryptedFiling(json);
-    } catch {
-      decryptedFiling = undefined;
-    }
-  }
-
-  const display = getSubmissionDisplay({ submission: workspaceCase, decryptedFiling });
-  const item = mapSubmissionToItem({ submission: workspaceCase, decryptedFiling });
-
-  // ── Subfolder ────────────────────────────────────────────────────────────────
-  const folderName = await buildFolderName(submissionId, display, workspaceCase.encryptedPayload);
-  const folderPath = buildSubmissionFolderPath(workspaceCase.status, folderName);
-  const folder = await graphEnsureFolder({ accessToken, folderPath });
-
-  // ── DOCX (metadata summary) ──────────────────────────────────────────────────
-  const docxFilename = buildExportDocxFilename(display) || asciiFallbackExportFilename(display);
-  const buffer = await buildSubmissionDocxBuffer({
-    submission: workspaceCase,
-    display,
-    item,
-    generatedAtIso: new Date().toISOString(),
-    locale: WORKSPACE_DOCX_LOCALE,
-  });
-  await graphUploadFile({
-    accessToken,
-    drivePath: `${folderPath}/${docxFilename}`,
-    bytes: new Uint8Array(buffer),
-    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  });
-
-  // ── Attachments ──────────────────────────────────────────────────────────────
-  // Prefer decrypted filing attachments (most complete); fall back to Firestore-level.
-  const attachments =
-    (decryptedFiling?.attachments?.length ?? 0) > 0
-      ? (decryptedFiling?.attachments ?? [])
-      : (workspaceCase.attachments ?? []);
-
-  await uploadAttachmentsToFolder({ accessToken, folderPath, attachments });
-
-  // ── Persist subfolder ID + DOCX filename to Firestore ───────────────────────
-  await getAdminFirestore()
-    .collection("submissions")
-    .doc(submissionId)
-    .update({
-      onedriveItemId: folder.id,
-      onedriveWebUrl: folder.webUrl ?? null,
-      onedriveFilename: folderName,
-      onedriveDocxFilename: docxFilename,   // exact filename, read back on every refresh
-      onedriveLastSyncedAt: FieldValue.serverTimestamp(),
+  try {
+    const { folder, created } = await ensureCaseFolder({
+      accessToken,
+      submissionId,
+      likelyStages: [workspaceCase.status],
     });
-
-  return { ok: true, action: "uploaded", webUrl: folder.webUrl };
+    if (!created) {
+      const wc = (await loadWorkspaceCaseForSubmission(submissionId)) ?? workspaceCase;
+      const decryptedFiling = decryptFiling(wc);
+      const docxFilename = await writeCaseDocx({ accessToken, folderId: folder.id, workspaceCase: wc, decryptedFiling, status: wc.status });
+      await uploadAttachmentsIntoFolder({ accessToken, folderId: folder.id, attachments: attachmentsFor(wc, decryptedFiling) });
+      await getAdminFirestore().collection("submissions").doc(submissionId).update({
+        onedriveItemId: folder.id,
+        onedriveWebUrl: folder.webUrl ?? null,
+        onedriveFilename: folder.name,
+        onedriveDocxFilename: docxFilename,
+        onedriveLastSyncedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    console.log(`[onedrive] push case=${submissionId} result=${created ? "created" : "updated"}`);
+    return { ok: true, action: "uploaded", webUrl: folder.webUrl };
+  } catch (e) {
+    console.error(`[onedrive] push case=${submissionId} result=error type=${oneDriveErrorType(e)}`);
+    return { ok: false, reason: safeReason(e, "OneDrive upload failed.") };
+  }
 }
 
 /**
- * Refresh the metadata DOCX for a submission that is already on OneDrive.
- *
- * Regenerates the DOCX with current submission data and overwrites it in the
- * existing subfolder. Attachments are not touched (they don't change). If the
- * submission hasn't been exported yet, falls back to a full push.
- *
- * Use this when dashboard content changes (notes, priority, assignee) and
- * the editor wants the OneDrive DOCX to reflect those changes without a
- * stage change or full re-export.
+ * Refresh the metadata DOCX of a submission: overwrites the DOCX inside the EXISTING case folder
+ * (found by stored ID, else by path). Never creates a second folder; creates one (with all files)
+ * only when the case has no folder at all. If the folder sits in the wrong stage it is moved to
+ * the current one. Attachments are not re-uploaded (they don't change).
  */
 export async function refreshSubmissionDocxInOneDrive(
   submissionId: string,
@@ -398,26 +454,13 @@ export async function refreshSubmissionDocxInOneDrive(
   if (!isOneDriveEnabled()) {
     return { ok: false, reason: "OneDrive integration is not enabled for this workspace." };
   }
-
   const accessToken = await getValidWorkspaceAccessToken();
-  if (!accessToken) {
-    return { ok: false, reason: "OneDrive is not connected." };
-  }
+  if (!accessToken) return { ok: false, reason: "OneDrive is not connected." };
 
   const workspaceCase = await loadWorkspaceCaseForSubmission(submissionId);
-  if (!workspaceCase) {
-    return { ok: false, reason: "Submission not found." };
-  }
+  if (!workspaceCase) return { ok: false, reason: "Submission not found." };
 
-  const { onedriveItemId, onedriveFilename } = workspaceCase;
-
-  // No existing export — fall back to a full push.
-  if (!onedriveItemId || !onedriveFilename) {
-    return pushSubmissionToOneDrive(submissionId);
-  }
-
-  // If a changelog entry is provided, persist it to Firestore before refreshing
-  // so buildSubmissionDocxBuffer can read it from workspaceCase.onedriveChangeLog.
+  // Persist the change-log entry first so the regenerated DOCX includes it.
   if (lastChangedBy) {
     try {
       await getAdminFirestore()
@@ -435,155 +478,122 @@ export async function refreshSubmissionDocxInOneDrive(
   }
 
   try {
-    await refreshDocxInFolder({
+    const ensured = await ensureCaseFolder({ accessToken, submissionId, likelyStages: [workspaceCase.status] });
+    if (ensured.created) {
+      console.log(`[onedrive] refresh case=${submissionId} result=created`);
+      return { ok: true, action: "uploaded", webUrl: ensured.folder.webUrl };
+    }
+    const placed = await placeFolderInCurrentStage({
       accessToken,
       submissionId,
-      status: workspaceCase.status,
-      folderName: onedriveFilename,
+      folder: ensured.folder,
+      fallbackStatus: workspaceCase.status,
+    });
+    const wc = (await loadWorkspaceCaseForSubmission(submissionId)) ?? workspaceCase;
+    const docxFilename = await writeCaseDocx({
+      accessToken,
+      folderId: placed.folder.id,
+      workspaceCase: wc,
+      decryptedFiling: decryptFiling(wc),
+      status: placed.status,
       lastChangedBy,
     });
-    return { ok: true, action: "uploaded", webUrl: workspaceCase.onedriveWebUrl };
+    await getAdminFirestore().collection("submissions").doc(submissionId).update({
+      onedriveItemId: placed.folder.id,
+      onedriveWebUrl: placed.folder.webUrl ?? wc.onedriveWebUrl ?? null,
+      onedriveFilename: placed.folder.name || wc.onedriveFilename,
+      onedriveDocxFilename: docxFilename,
+      onedriveLastSyncedAt: FieldValue.serverTimestamp(),
+    });
+    console.log(`[onedrive] refresh case=${submissionId} result=${placed.moved ? "updated_and_moved" : "updated"}`);
+    return { ok: true, action: "uploaded", webUrl: placed.folder.webUrl ?? wc.onedriveWebUrl };
   } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : "DOCX refresh failed." };
+    console.error(`[onedrive] refresh case=${submissionId} result=error type=${oneDriveErrorType(e)}`);
+    return { ok: false, reason: safeReason(e, "DOCX refresh failed.") };
   }
 }
 
 /**
- * Move a submission's OneDrive file to the folder corresponding to `toStatus`.
+ * Stage move: moves the case's ONE folder (DOCX + all attachments) into the stage folder for
+ * `toStatus` with a single Graph PATCH (by stored item ID), then regenerates the DOCX inside it.
  *
- * - If no `onedriveItemId` exists, falls back to a fresh upload.
- * - If OneDrive is not connected or not enabled, returns `{ ok: false }`.
+ * - Folder missing (ID gone, deleted, never created): found by path, else re-created with all
+ *   files directly in the target stage.
+ * - Races: the final location follows the case's latest Firestore status (last stage wins); folder
+ *   creation is claimed in Firestore so no duplicate folders are made.
+ * - Logs exactly one line: case ID, from-stage, to-stage, result (and error type). No titles or
+ *   file names.
  */
 export async function moveSubmissionToStageInOneDrive(
   submissionId: string,
   toStatus: CaseStatus,
   actor: { uid: string; role: string },
+  fromStatus?: CaseStatus,
 ): Promise<OneDriveSyncResult> {
+  const log = (result: string, type?: string) =>
+    (result === "error" ? console.error : console.log)(
+      `[onedrive] move case=${submissionId} from=${fromStatus ?? "unknown"} to=${toStatus} result=${result}${type ? ` type=${type}` : ""}`,
+    );
+
   if (!isOneDriveEnabled()) {
+    log("skipped", "not_enabled");
     return { ok: false, reason: "OneDrive integration is not enabled for this workspace." };
   }
-
   const accessToken = await getValidWorkspaceAccessToken();
   if (!accessToken) {
+    log("skipped", "not_connected");
     return { ok: false, reason: "OneDrive is not connected." };
   }
 
-  const workspaceCase = await loadWorkspaceCaseForSubmission(submissionId);
-  if (!workspaceCase) {
-    return { ok: false, reason: "Submission not found." };
-  }
-
-  const { onedriveItemId, onedriveFilename } = workspaceCase;
-
-  // No existing OneDrive item — fresh upload: create subfolder + DOCX + attachments.
-  if (!onedriveItemId) {
-    let decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined;
-    const enc = workspaceCase.encryptedPayload?.trim();
-    if (enc) {
-      try {
-        const json = decryptEncryptedPayloadFieldToJson(enc);
-        decryptedFiling = extractDecryptedFiling(json);
-      } catch {
-        decryptedFiling = undefined;
-      }
-    }
-
-    const display = getSubmissionDisplay({ submission: workspaceCase, decryptedFiling });
-    const item = mapSubmissionToItem({ submission: workspaceCase, decryptedFiling });
-
-    const folderName = await buildFolderName(submissionId, display, workspaceCase.encryptedPayload);
-    const folderPath = buildSubmissionFolderPath(toStatus, folderName);
-    const folder = await graphEnsureFolder({ accessToken, folderPath });
-
-    const docxFilename = buildExportDocxFilename(display) || asciiFallbackExportFilename(display);
-    const buffer = await buildSubmissionDocxBuffer({
-      submission: workspaceCase,
-      display,
-      item,
-      generatedAtIso: new Date().toISOString(),
-      locale: WORKSPACE_DOCX_LOCALE,
-    });
-    await graphUploadFile({
+  try {
+    const ensured = await ensureCaseFolder({
       accessToken,
-      drivePath: `${folderPath}/${docxFilename}`,
-      bytes: new Uint8Array(buffer),
-      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      submissionId,
+      likelyStages: uniqueStages([fromStatus, toStatus]),
+    });
+    const placed = await placeFolderInCurrentStage({
+      accessToken,
+      submissionId,
+      folder: ensured.folder,
+      fallbackStatus: toStatus,
     });
 
-    const attachments =
-      (decryptedFiling?.attachments?.length ?? 0) > 0
-        ? (decryptedFiling?.attachments ?? [])
-        : (workspaceCase.attachments ?? []);
-    await uploadAttachmentsToFolder({ accessToken, folderPath, attachments });
-
-    await getAdminFirestore()
-      .collection("submissions")
-      .doc(submissionId)
-      .update({
-        onedriveItemId: folder.id,
-        onedriveWebUrl: folder.webUrl ?? null,
-        onedriveFilename: folderName,
-        onedriveDocxFilename: docxFilename,
-        onedriveLastSyncedAt: FieldValue.serverTimestamp(),
-      });
-
-    return { ok: true, action: "uploaded", webUrl: folder.webUrl };
-  }
-
-  // Decrypt payload for folder creation.
-  let decryptedFiling: ReturnType<typeof extractDecryptedFiling> | undefined;
-  const enc = workspaceCase.encryptedPayload?.trim();
-  if (enc) {
-    try {
-      const json = decryptEncryptedPayloadFieldToJson(enc);
-      decryptedFiling = extractDecryptedFiling(json);
-    } catch { decryptedFiling = undefined; }
-  }
-
-  const folderName = await buildFolderName(
-    submissionId,
-    getSubmissionDisplay({ submission: workspaceCase, decryptedFiling }),
-    workspaceCase.encryptedPayload,
-  );
-
-  const actionLabel = `moved to ${toStatus}`;
-
-  // Create fresh folder in destination stage with metadata DOCX + reporter DOCX.
-  const result = await createStageFolder({
-    accessToken,
-    submissionId,
-    workspaceCase,
-    decryptedFiling,
-    currentStatus: toStatus,
-    folderName,
-    actor,
-    actionLabel,
-  });
-
-  if (!result) {
-    return { ok: false, reason: "Failed to create stage folder in OneDrive." };
-  }
-
-  // Update Firestore with new folder details.
-  const changeEntry = {
-    action: actionLabel,
-    uid: actor.uid,
-    role: actor.role,
-    ts: new Date().toISOString(),
-  };
-
-  await getAdminFirestore()
-    .collection("submissions")
-    .doc(submissionId)
-    .update({
-      onedriveItemId: result.folder.id,
-      onedriveWebUrl: result.folder.webUrl ?? null,
-      onedriveFilename: folderName,
-      onedriveDocxFilename: result.docxFilename,
+    const actionLabel = `moved to ${placed.status}`;
+    const wc = await loadWorkspaceCaseForSubmission(submissionId);
+    if (!wc) throw new Error("Submission not found.");
+    const patch: Record<string, unknown> = {
+      onedriveItemId: placed.folder.id,
+      onedriveWebUrl: placed.folder.webUrl ?? wc.onedriveWebUrl ?? null,
+      onedriveFilename: placed.folder.name || wc.onedriveFilename,
       onedriveLastSyncedAt: FieldValue.serverTimestamp(),
-      onedriveChangeLog: FieldValue.arrayUnion(changeEntry),
-    });
+      onedriveChangeLog: FieldValue.arrayUnion({
+        action: actionLabel,
+        uid: actor.uid,
+        role: actor.role,
+        ts: new Date().toISOString(),
+      }),
+    };
+    if (!ensured.created) {
+      // Regenerate the DOCX in place so it shows the new stage (same filename → overwritten).
+      patch.onedriveDocxFilename = await writeCaseDocx({
+        accessToken,
+        folderId: placed.folder.id,
+        workspaceCase: wc,
+        decryptedFiling: decryptFiling(wc),
+        status: placed.status,
+        lastChangedBy: { uid: actor.uid, role: actor.role, action: actionLabel },
+      });
+    }
+    await getAdminFirestore().collection("submissions").doc(submissionId).update(patch);
 
-  return { ok: true, action: "moved", webUrl: result.folder.webUrl };
+    log(ensured.created ? "recreated" : placed.moved ? "moved" : "already_there");
+    return {
+      ok: true,
+      action: ensured.created ? "uploaded" : "moved",
+      webUrl: placed.folder.webUrl ?? wc.onedriveWebUrl,
+    };
+  } catch (e) {
+    log("error", e instanceof CaseFolderBusyError ? "create_in_progress" : oneDriveErrorType(e));
+    return { ok: false, reason: safeReason(e, "OneDrive move failed.") };
+  }
 }
-

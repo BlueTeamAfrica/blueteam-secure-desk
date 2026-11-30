@@ -401,15 +401,15 @@ export type WorkspaceNotificationLabels = {
   markAllRead: string;
   /** In-app title for assignment notification. */
   assignedTitle: string;
-  /** In-app body. Use {ref} as placeholder — replaced at write time. */
+  /** Bell fallback text + email body. {title} = story title, or the case reference when unknown. */
   assignedBody: string;
   /** In-app title for designed-stage notification. */
   designedTitle: string;
-  /** In-app body. Use {ref} as placeholder — replaced at write time. */
+  /** Bell fallback text + email body. {title} = story title, or the case reference when unknown. */
   designedBody: string;
-  /** Email subject for assignment. Use {ref} as placeholder. */
+  /** Email subject for assignment. {title} as above; the subject is capped at 70 characters. */
   emailSubjectAssigned: string;
-  /** Email subject for designed stage. Use {ref} as placeholder. */
+  /** Email subject for designed stage. {title} as above; the subject is capped at 70 characters. */
   emailSubjectDesigned: string;
   /** CTA label in email body. */
   emailViewCase: string;

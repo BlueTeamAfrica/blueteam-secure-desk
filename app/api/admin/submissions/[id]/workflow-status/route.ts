@@ -17,6 +17,7 @@ import {
 import { fetchWorkspaceRole } from "@/app/_lib/server/workspaceRole";
 import { moveSubmissionToStageInOneDrive } from "@/app/_lib/server/submissionOneDriveSyncServer";
 import { notifyStageDesigned } from "@/app/_lib/server/notifications";
+import { resolveCaseTitleServer } from "@/app/_lib/server/caseTitleServer";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -125,13 +126,11 @@ export async function POST(request: NextRequest, context: RouteParams) {
         typeof workspaceCase.referenceCode === "string" && workspaceCase.referenceCode.trim()
           ? workspaceCase.referenceCode.trim()
           : id;
-      const caseTitle =
-        typeof workspaceCase.title === "string" && workspaceCase.title.trim()
-          ? workspaceCase.title.trim()
-          : undefined;
       after(async () => {
         console.log("[workflow-status] notifyStageDesigned start");
         try {
+          // Story title, decrypted server-side like the case page; null ⇒ the case reference is shown.
+          const caseTitle = resolveCaseTitleServer(workspaceCase);
           await notifyStageDesigned({ caseId: id, caseRef, caseTitle, actorUid: admin.uid, actorEmail: admin.adminEmail });
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
@@ -144,17 +143,14 @@ export async function POST(request: NextRequest, context: RouteParams) {
     // Failures here must never block the workflow response — OneDrive is auxiliary.
     let onedrive: { synced: boolean; action?: string; error?: string } = { synced: false };
     try {
-      const syncResult = await moveSubmissionToStageInOneDrive(id, target, { uid: admin.uid, role: role! });
-      if (syncResult.ok) {
-        onedrive = { synced: true, action: syncResult.action };
-      } else {
-        onedrive = { synced: false, error: syncResult.reason };
-        console.error("[OneDrive sync]", syncResult.reason);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      onedrive = { synced: false, error: msg };
-      console.error("[OneDrive sync]", msg);
+      // The sync logs one line per move itself (case ID, from, to, result) — no titles or names.
+      const syncResult = await moveSubmissionToStageInOneDrive(id, target, { uid: admin.uid, role: role! }, current);
+      onedrive = syncResult.ok
+        ? { synced: true, action: syncResult.action }
+        : { synced: false, error: syncResult.reason };
+    } catch {
+      onedrive = { synced: false, error: "OneDrive move failed." };
+      console.error(`[onedrive] move case=${id} from=${current} to=${target} result=error type=exception`);
     }
 
     return NextResponse.json({ ok: true, onedrive });

@@ -581,6 +581,16 @@ a:hover {
   font-size: var(--fs-sm);
   color: var(--text);
   line-height: 1.4;
+  /* Story titles can be long: show at most three lines. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.notif-title {
+  font-weight: 600;
 }
 
 .notif-actor {
