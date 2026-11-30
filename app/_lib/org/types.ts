@@ -356,6 +356,16 @@ export type WorkspaceSettingsLabels = {
   oneDriveDiagRunning: string;
   oneDriveDiagButton: string;
   oneDriveRestrictedNotice: string;
+  oneDriveWorkspaceLabel: string;
+  oneDriveWorkspaceHint: string;
+  oneDrivePersonalLabel: string;
+  oneDrivePersonalHint: string;
+  oneDriveAccountUnknown: string;
+  oneDriveReplaceTitle: string;
+  /** Contains {account}. */
+  oneDriveReplaceBody: string;
+  oneDriveReplaceConfirm: string;
+  oneDriveReplaceCancel: string;
   sectionTeamAccessTitle: string;
   sectionTeamAccessBody: string;
 };

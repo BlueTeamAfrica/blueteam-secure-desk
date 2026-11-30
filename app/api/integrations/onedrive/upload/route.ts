@@ -3,13 +3,12 @@ import { FieldValue } from "firebase-admin/firestore";
 import { extractDecryptedFiling } from "@/app/_lib/decryptedSubmissionReadout";
 import { getSubmissionDisplay } from "@/app/_lib/items/getSubmissionDisplay";
 import { mapSubmissionToItem } from "@/app/_lib/items/mapSubmissionToItem";
-import { getExportDestinationForStage } from "@/app/_lib/integrations/getExportDestinationForStage";
-import { safeExportName } from "@/app/_lib/integrations/safeExportName";
+import { encodeOneDrivePath, oneDrivePathSegment, oneDriveStageFolderPath } from "@/app/_lib/integrations/oneDrivePaths";
 import { mayShowDecryptUi } from "@/app/_lib/rbac";
 import { requireActiveAdmin } from "@/app/_lib/server/adminApiAuth";
 import { decryptEncryptedPayloadFieldToJson } from "@/app/_lib/server/decryptEncryptedPayload";
 import { getAdminFirestore } from "@/app/_lib/server/firebaseAdmin";
-import { getOneDriveTokenSet, setOneDriveTokenSet } from "@/app/_lib/server/onedriveTokenStore";
+import { getOneDriveTokenSet, setOneDriveTokenSet, withWorkspaceAccountIdentity } from "@/app/_lib/server/onedriveTokenStore";
 import { refreshAccessToken } from "@/app/_lib/server/onedriveOAuth";
 import { logSubmissionAudit } from "@/app/_lib/server/logSubmissionAudit";
 import {
@@ -107,7 +106,7 @@ export async function POST(request: NextRequest) {
       if (!token.refresh_token) {
         return NextResponse.json({ error: "OneDrive connection expired. Please reconnect." }, { status: 409 });
       }
-      token = await refreshAccessToken(token.refresh_token);
+      token = withWorkspaceAccountIdentity(token, await refreshAccessToken(token.refresh_token));
       await setOneDriveTokenSet(token);
     }
 
@@ -135,11 +134,8 @@ export async function POST(request: NextRequest) {
 
     const filename = buildExportDocxFilename(display);
     const fallback = asciiFallbackExportFilename(display);
-    const dest = getExportDestinationForStage(workspaceCase.status);
-    const root = safeExportName(dest.rootFolderName || "Secure Desk Exports", { maxLen: 60 });
-    const folder = safeExportName(dest.folderName || "DOCX", { maxLen: 60 });
-    const finalName = filename || fallback;
-    const path = `${encodeURIComponent(root)}/${encodeURIComponent(folder)}/${encodeURIComponent(finalName)}`;
+    const finalName = oneDrivePathSegment(filename || fallback, { maxLen: 160, fallback });
+    const path = encodeOneDrivePath(`${oneDriveStageFolderPath(workspaceCase.status)}/${finalName}`);
 
     const uploaded = await putDocxToOneDrive({ accessToken: token.access_token, path, bytes: new Uint8Array(buffer) });
 

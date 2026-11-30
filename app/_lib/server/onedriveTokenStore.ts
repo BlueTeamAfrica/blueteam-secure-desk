@@ -11,7 +11,30 @@ export type OneDriveOAuthTokenSet = {
   expires_at: string; // ISO
   scope?: string;
   token_type?: string;
+  /** Microsoft account this workspace connection belongs to (from Graph /me at connect time). */
+  account_email?: string;
+  account_name?: string;
+  provider_user_id?: string;
+  connected_at?: string; // ISO
+  /** Desk uid of the owner/admin who connected it. */
+  connected_by_uid?: string;
 };
+
+/** Keeps the account identity of `prev` on a refreshed token set (refresh responses carry none). */
+export function withWorkspaceAccountIdentity(
+  prev: OneDriveOAuthTokenSet,
+  next: OneDriveOAuthTokenSet,
+): OneDriveOAuthTokenSet {
+  return {
+    ...next,
+    refresh_token: next.refresh_token ?? prev.refresh_token,
+    account_email: prev.account_email,
+    account_name: prev.account_name,
+    provider_user_id: prev.provider_user_id,
+    connected_at: prev.connected_at,
+    connected_by_uid: prev.connected_by_uid,
+  };
+}
 
 type StoredOneDriveTokenDoc = {
   provider: "oneDrive";
@@ -99,6 +122,11 @@ export async function getOneDriveTokenSet(): Promise<OneDriveOAuthTokenSet | nul
     expires_at: o.expires_at,
     scope: typeof o.scope === "string" ? o.scope : undefined,
     token_type: typeof o.token_type === "string" ? o.token_type : undefined,
+    account_email: typeof o.account_email === "string" ? o.account_email : undefined,
+    account_name: typeof o.account_name === "string" ? o.account_name : undefined,
+    provider_user_id: typeof o.provider_user_id === "string" ? o.provider_user_id : undefined,
+    connected_at: typeof o.connected_at === "string" ? o.connected_at : undefined,
+    connected_by_uid: typeof o.connected_by_uid === "string" ? o.connected_by_uid : undefined,
   };
 }
 

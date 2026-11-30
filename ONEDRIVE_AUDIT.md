@@ -22,16 +22,17 @@ File: `app/_lib/org/configs/factsd.ts`
 
 | CaseStatus key | OneDrive folder name |
 |---|---|
-| `incoming` | `"incoming"` |
-| `raw` | `"raw"` |
-| `first_edit` | `"first edit"` |
-| `second_edit` | `"second edit"` |
-| `in_review` | `"in_review"` |
-| `reviewed` | `"reviewed"` |
-| `designed` | `"designed"` |
+| `incoming` | `"التقديم"` |
+| `raw` | `"مواد خام"` |
+| `first_edit` | `"تحرير أول"` |
+| `second_edit` | `"تحرير ثاني"` |
+| `in_review` | `"تصحيح"` |
+| `reviewed` | `"مصحح"` |
+| `designed` | `"مصمم"` |
 
-Root folder: `"SecureDesk-Test"` (personal test OneDrive — not production)
-Production value (pending): `"Atar Editorial/Editorial - Arabic"`
+Root folder: `integrations.oneDrive.rootFolderName` in `app/_lib/org/configs/factsd.ts` (the only place it is set).
+Manual "Export to OneDrive" goes to `<root>/<manualExportFolderName>` (default `Exports`) in the exporting editor's own OneDrive.
+Path helpers: `app/_lib/integrations/oneDrivePaths.ts` (Arabic-safe segment names, per-segment URL encoding).
 
 ---
 

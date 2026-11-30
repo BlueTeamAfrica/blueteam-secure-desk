@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { extractDecryptedFiling } from "@/app/_lib/decryptedSubmissionReadout";
 import { getSubmissionDisplay } from "@/app/_lib/items/getSubmissionDisplay";
 import { mapSubmissionToItem } from "@/app/_lib/items/mapSubmissionToItem";
+import { encodeOneDrivePath, oneDriveManualExportFolderPath, oneDrivePathSegment } from "@/app/_lib/integrations/oneDrivePaths";
 import { mayShowDecryptUi } from "@/app/_lib/rbac";
 import { requireActiveAdmin } from "@/app/_lib/server/adminApiAuth";
 import { decryptEncryptedPayloadFieldToJson } from "@/app/_lib/server/decryptEncryptedPayload";
@@ -32,8 +33,9 @@ function buildOneDriveDocxName(displayTitle: string): string {
 }
 
 async function putDocxToOneDrive(args: { accessToken: string; filename: string; bytes: Uint8Array }) {
-  const folder = "Secure Desk Exports";
-  const path = `${encodeURIComponent(folder)}/${encodeURIComponent(args.filename)}`;
+  // "<root>/<manual export folder>" from the workspace config, in the exporting editor's own
+  // OneDrive. Graph creates missing parent folders on a path PUT.
+  const path = encodeOneDrivePath(`${oneDriveManualExportFolderPath()}/${oneDrivePathSegment(args.filename, { maxLen: 160, fallback: "Report.docx" })}`);
   const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${path}:/content`;
   const res = await fetch(url, {
     method: "PUT",

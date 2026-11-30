@@ -1,9 +1,34 @@
 "use client";
 
+export type OneDriveAccount = { name?: string; email?: string };
+
+export type OneDriveStatus = {
+  /** Workspace connection: all background sync uses it. */
+  connected: boolean;
+  account: OneDriveAccount | null;
+  /** The signed-in user's own connection: manual "Export to OneDrive" only. */
+  personal: { connected: boolean; account: OneDriveAccount | null };
+};
+
+function parseAccount(v: unknown): OneDriveAccount | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const name = typeof o.name === "string" && o.name ? o.name : undefined;
+  const email = typeof o.email === "string" && o.email ? o.email : undefined;
+  return name || email ? { ...(name ? { name } : {}), ...(email ? { email } : {}) } : null;
+}
+
+/** "Name <email>", or whichever part exists. */
+export function formatOneDriveAccount(a: OneDriveAccount | null): string | null {
+  if (!a) return null;
+  if (a.name && a.email) return `${a.name} <${a.email}>`;
+  return a.name ?? a.email ?? null;
+}
+
 export async function fetchOneDriveStatus(args: {
   getIdToken: (forceRefresh?: boolean) => Promise<string>;
   onSessionExpired?: () => void | Promise<void>;
-}): Promise<{ ok: true; connected: boolean; accountEmail?: string } | { ok: false; error: string }> {
+}): Promise<{ ok: true } & OneDriveStatus | { ok: false; error: string }> {
   try {
     const run = async (forceRefresh?: boolean) => {
       const token = await args.getIdToken(forceRefresh);
@@ -17,10 +42,15 @@ export async function fetchOneDriveStatus(args: {
       res = await run(true);
       if (res.status === 401) await args.onSessionExpired?.();
     }
-    const body = (await res.json().catch(() => null)) as { connected?: unknown; accountEmail?: unknown } | null;
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) return { ok: false, error: "Could not check OneDrive status." };
-    const accountEmail = typeof body?.accountEmail === "string" ? body.accountEmail : undefined;
-    return { ok: true, connected: body?.connected === true, ...(accountEmail ? { accountEmail } : {}) };
+    const personalRaw = (body?.personal ?? null) as Record<string, unknown> | null;
+    return {
+      ok: true,
+      connected: body?.connected === true,
+      account: parseAccount(body?.account),
+      personal: { connected: personalRaw?.connected === true, account: parseAccount(personalRaw?.account) },
+    };
   } catch {
     return { ok: false, error: "Network error while checking OneDrive." };
   }
