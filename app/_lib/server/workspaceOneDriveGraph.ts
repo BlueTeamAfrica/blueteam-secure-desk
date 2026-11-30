@@ -410,3 +410,175 @@ export async function graphListFolderChildren(args: {
 
   return results;
 }
+
+// ─── Case-folder helpers (stage move / refresh) ─────────────────────────────
+
+/**
+ * Graph request failure with the HTTP status and Graph error code only. The message is generic
+ * on purpose: Graph messages can echo paths, and paths contain story titles.
+ */
+export class GraphRequestError extends Error {
+  constructor(
+    readonly op: string,
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`OneDrive ${op} failed (HTTP ${status}${code ? `, ${code}` : ""}).`);
+    this.name = "GraphRequestError";
+  }
+}
+
+function graphErrorCode(json: unknown): string | null {
+  if (!json || typeof json !== "object") return null;
+  const err = (json as Record<string, unknown>).error;
+  if (!err || typeof err !== "object") return null;
+  const code = (err as Record<string, unknown>).code;
+  return typeof code === "string" ? code : null;
+}
+
+/** Short, log-safe classification of an error (no names, paths or titles). */
+export function oneDriveErrorType(e: unknown): string {
+  if (e instanceof GraphRequestError) return `${e.op}_http_${e.status}${e.code ? `_${e.code}` : ""}`;
+  return "exception";
+}
+
+export type DriveItemDetails = GraphFileItem & {
+  parentId: string | null;
+  isFolder: boolean;
+};
+
+function toDetails(json: unknown): DriveItemDetails | null {
+  const item = json as Record<string, unknown> | null;
+  if (!item || typeof item.id !== "string") return null;
+  const parent = item.parentReference as Record<string, unknown> | undefined;
+  return {
+    id: item.id,
+    name: typeof item.name === "string" ? item.name : "",
+    webUrl: typeof item.webUrl === "string" ? item.webUrl : null,
+    parentId: parent && typeof parent.id === "string" ? parent.id : null,
+    isFolder: !!item.folder,
+  };
+}
+
+/**
+ * Item details by ID. Returns null only when the item is gone (404/410, which includes items in
+ * the recycle bin). Any other failure THROWS, so a transient Graph error never looks like
+ * "folder missing" and never triggers a duplicate re-create.
+ */
+export async function graphGetItemDetailsById(args: {
+  accessToken: string;
+  itemId: string;
+}): Promise<DriveItemDetails | null> {
+  const res = await fetch(
+    `${GRAPH_BASE}/me/drive/items/${encodeURIComponent(args.itemId)}?$select=id,name,webUrl,parentReference,folder,file`,
+    { headers: { Authorization: `Bearer ${args.accessToken}` }, cache: "no-store" },
+  );
+  if (res.status === 404 || res.status === 410) return null;
+  const json = await parseGraphJson(res);
+  if (!res.ok) throw new GraphRequestError("get_item", res.status, graphErrorCode(json));
+  return toDetails(json);
+}
+
+/** Item details by drive-relative path. Null on 404; other failures throw (see above). */
+export async function graphGetItemDetailsByPath(args: {
+  accessToken: string;
+  drivePath: string;
+}): Promise<DriveItemDetails | null> {
+  const res = await fetch(
+    `${GRAPH_BASE}/me/drive/root:/${encodeDrivePath(args.drivePath)}?$select=id,name,webUrl,parentReference,folder,file`,
+    { headers: { Authorization: `Bearer ${args.accessToken}` }, cache: "no-store" },
+  );
+  if (res.status === 404) return null;
+  const json = await parseGraphJson(res);
+  if (!res.ok) throw new GraphRequestError("get_path", res.status, graphErrorCode(json));
+  return toDetails(json);
+}
+
+/**
+ * Creates a NEW folder named `name` inside the folder `parentId`. Conflict behaviour "rename":
+ * if a folder with that name already exists (e.g. another case with the same title), Graph
+ * creates "name 1" instead — it never merges into or overwrites an existing folder.
+ * Returns the created folder (its `name` is the final, possibly renamed, name).
+ */
+export async function graphCreateChildFolder(args: {
+  accessToken: string;
+  parentId: string;
+  name: string;
+}): Promise<DriveItemDetails> {
+  const res = await fetch(`${GRAPH_BASE}/me/drive/items/${encodeURIComponent(args.parentId)}/children`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${args.accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: args.name, folder: {}, "@microsoft.graph.conflictBehavior": "rename" }),
+  });
+  const json = await parseGraphJson(res);
+  if (!res.ok) throw new GraphRequestError("create_folder", res.status, graphErrorCode(json));
+  const details = toDetails(json);
+  if (!details) throw new GraphRequestError("create_folder", res.status, "no_id");
+  return { ...details, isFolder: true };
+}
+
+/**
+ * Moves an item (here: a whole case folder, with everything inside it) under `newParentId` with a
+ * single PATCH of parentReference, keeping its name.
+ *
+ * Name conflicts never overwrite anything: the request asks for conflictBehavior=rename. If the
+ * drive still answers 409 (OneDrive personal ignores conflictBehavior on move), the move is retried
+ * with an explicit unused name "name (2)", "name (3)", … up to 9.
+ */
+export async function graphMoveItemToParent(args: {
+  accessToken: string;
+  itemId: string;
+  newParentId: string;
+  currentName: string;
+}): Promise<DriveItemDetails> {
+  const attempt = async (name: string | null) =>
+    fetch(
+      `${GRAPH_BASE}/me/drive/items/${encodeURIComponent(args.itemId)}?@microsoft.graph.conflictBehavior=rename`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${args.accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ parentReference: { id: args.newParentId }, ...(name ? { name } : {}) }),
+      },
+    );
+
+  let res = await attempt(null);
+  for (let n = 2; res.status === 409 && n <= 9; n++) {
+    res = await attempt(`${args.currentName} (${n})`);
+  }
+  const json = await parseGraphJson(res);
+  if (!res.ok) throw new GraphRequestError("move", res.status, graphErrorCode(json));
+  const details = toDetails(json);
+  if (!details) throw new GraphRequestError("move", res.status, "no_id");
+  return details;
+}
+
+/**
+ * Uploads (creates or replaces) `filename` directly inside the folder `folderId`, addressed by the
+ * folder's ID, so the file always lands in the case folder wherever it currently is.
+ * Simple upload: files up to ~4 MB.
+ */
+export async function graphUploadFileToFolder(args: {
+  accessToken: string;
+  folderId: string;
+  filename: string;
+  bytes: Uint8Array;
+  mimeType: string;
+}): Promise<GraphFileItem> {
+  const res = await fetch(
+    `${GRAPH_BASE}/me/drive/items/${encodeURIComponent(args.folderId)}:/${encodeURIComponent(args.filename)}:/content`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${args.accessToken}`, "Content-Type": args.mimeType },
+      body: Buffer.from(args.bytes),
+    },
+  );
+  const json = await parseGraphJson(res);
+  if (!res.ok) throw new GraphRequestError("upload", res.status, graphErrorCode(json));
+  const item = json as Record<string, unknown>;
+  if (typeof item?.id !== "string") throw new GraphRequestError("upload", res.status, "no_id");
+  return {
+    id: item.id,
+    name: typeof item.name === "string" ? item.name : args.filename,
+    webUrl: typeof item.webUrl === "string" ? item.webUrl : null,
+  };
+}

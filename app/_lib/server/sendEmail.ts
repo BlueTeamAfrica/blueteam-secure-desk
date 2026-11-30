@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Resend } from "resend";
+import { escapeHtml } from "@/app/_lib/notificationText";
 
 const SENDER = "notifications@desk.blueteamafrica.com";
 
@@ -62,17 +63,24 @@ export function interpolateVars(template: string, vars: Record<string, string>):
 /**
  * Builds a plain functional HTML email.
  * dir/lang used for Arabic RTL support.
+ * `title`, `ctaLabel`, `ctaUrl` and `footer` are HTML-escaped here. `bodyHtml` must already be
+ * safe HTML (build it with fillTemplateHtml, which escapes the template and every value).
  */
 export function buildEmailHtml(opts: {
   title: string;
-  body: string;
+  bodyHtml: string;
   ctaLabel: string;
   ctaUrl: string;
   footer: string;
   dir?: "ltr" | "rtl";
   lang?: string;
 }): string {
-  const { title, body, ctaLabel, ctaUrl, footer, dir = "ltr", lang = "en" } = opts;
+  const { dir = "ltr", lang = "en" } = opts;
+  const title = escapeHtml(opts.title);
+  const body = opts.bodyHtml;
+  const ctaLabel = escapeHtml(opts.ctaLabel);
+  const ctaUrl = escapeHtml(opts.ctaUrl);
+  const footer = escapeHtml(opts.footer);
   const align = dir === "rtl" ? "right" : "left";
 
   return `<!DOCTYPE html>

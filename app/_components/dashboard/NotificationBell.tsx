@@ -10,6 +10,7 @@ import { getFirebaseAuth } from "@/app/_lib/firebase/auth";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
 import { referenceFromId } from "@/app/_lib/caseWorkspaceModel";
 import { formatNumber } from "@/app/_lib/i18n/format";
+import { sanitizeNotificationTitle } from "@/app/_lib/notificationText";
 
 /**
  * Fill a `{key}` template with React nodes. Used so case IDs and names can be wrapped in <bdi>
@@ -29,6 +30,8 @@ export type NotificationItem = {
   type: NotificationType;
   caseId: string;
   caseRef: string;
+  /** Story title written by the server (already sanitised); absent on older items. */
+  caseTitle?: string;
   message: string;
   actorName: string | null;
   read: boolean;
@@ -82,7 +85,13 @@ export function NotificationList({
           const timeLine = timeRaw ? timeRaw.replace(/\d+/g, (d) => formatNumber(Number(d), locale)) : null;
           const itemClass = `notif-item${n.read ? "" : " notif-item--unread"}`;
           const ref = n.caseRef || (n.caseId ? referenceFromId(n.caseId) : "");
-          const idNode = (
+          // Story title when known; otherwise the case reference, as before.
+          const caseTitle = sanitizeNotificationTitle(n.caseTitle);
+          const titleNode = caseTitle ? (
+            <bdi dir="auto" className="notif-title">
+              {caseTitle}
+            </bdi>
+          ) : (
             <bdi dir="ltr" className="notif-id">
               {ref}
             </bdi>
@@ -109,9 +118,9 @@ export function NotificationList({
 
           const text =
             n.type === "assigned"
-              ? renderTemplate(ui.bellAssigned, { id: idNode })
+              ? renderTemplate(ui.bellAssigned, { title: titleNode })
               : n.type === "designed"
-                ? renderTemplate(ui.bellDesigned, { id: idNode })
+                ? renderTemplate(ui.bellDesigned, { title: titleNode })
                 : null;
           const body = (
             <>
@@ -185,6 +194,7 @@ export function NotificationBell() {
               type: data.type as NotificationType,
               caseId: typeof data.caseId === "string" ? data.caseId : "",
               caseRef: typeof data.caseRef === "string" ? data.caseRef : "",
+              ...(typeof data.caseTitle === "string" ? { caseTitle: data.caseTitle } : {}),
               message: typeof data.message === "string" ? data.message : "",
               actorName: typeof data.actorName === "string" ? data.actorName : null,
               read: data.read === true,

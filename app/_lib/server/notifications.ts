@@ -2,7 +2,13 @@ import "server-only";
 
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminFirestore, getAdminProjectId } from "@/app/_lib/server/firebaseAdmin";
-import { buildEmailHtml, interpolateVars, sendEmail } from "@/app/_lib/server/sendEmail";
+import { buildEmailHtml, sendEmail } from "@/app/_lib/server/sendEmail";
+import {
+  fillTemplateHtml,
+  fillTemplateText,
+  sanitizeNotificationTitle,
+  truncateWithEllipsis,
+} from "@/app/_lib/notificationText";
 import { applyLocaleToLabels } from "@/app/_lib/i18n/applyLocaleToLabels";
 import { getOrgLabels } from "@/app/_lib/org/getOrgLabels";
 import {
@@ -20,6 +26,8 @@ export type NotificationRecord = {
   type: NotificationType;
   caseId: string;
   caseRef: string;
+  /** Sanitised story title; absent when unknown (the bell then shows caseRef). */
+  caseTitle?: string;
   message: string;
   actorName: string | null;
   read: boolean;
@@ -46,6 +54,18 @@ function rolesThatCanTargetStatus(status: CaseStatus): WorkspaceRole[] {
   return WORKSPACE_ROLES.filter((role) =>
     allowedCaseStatusTargets(role, status, dummy, dummyCtx).includes(status),
   );
+}
+
+/** Email subjects are capped at this many characters (code points), with "…". */
+const SUBJECT_MAX_LEN = 70;
+
+/**
+ * Text for the {title} slot: the sanitised story title, else the case reference (as before).
+ * The title is never logged.
+ */
+function titleVars(caseRef: string, caseTitle: string | null | undefined) {
+  const title = sanitizeNotificationTitle(caseTitle);
+  return { title: title ?? caseRef, ref: caseRef, storedTitle: title };
 }
 
 const BELL_PATH_PATTERN = "notifications/{uid}/items";
@@ -208,7 +228,8 @@ async function fetchUserEmail(uid: string): Promise<string | null> {
 export async function notifyAssignment(opts: {
   caseId: string;
   caseRef: string;
-  caseTitle?: string;
+  /** Story title resolved server-side (resolveCaseTitleServer); null/undefined ⇒ caseRef is shown. */
+  caseTitle?: string | null;
   assigneeUid: string;
   /** Already-resolved email from the calling route — skips a second Firestore + Auth lookup. */
   assigneeEmail?: string | null;
@@ -218,9 +239,9 @@ export async function notifyAssignment(opts: {
 }): Promise<void> {
   const { caseId, caseRef, assigneeUid, assigneeEmail, actorUid } = opts;
   const nl = getNotificationLabels();
-  const vars = { ref: caseRef };
+  const { storedTitle, ...vars } = titleVars(caseRef, opts.caseTitle);
 
-  const message = interpolateVars(nl.assignedBody, vars);
+  const message = fillTemplateText(nl.assignedBody, vars);
   const actorName = await resolveActorName(actorUid);
 
   // In-app bell and email are independent: a failed bell write no longer suppresses the email,
@@ -229,6 +250,7 @@ export async function notifyAssignment(opts: {
     type: "assigned",
     caseId,
     caseRef,
+    ...(storedTitle ? { caseTitle: storedTitle } : {}),
     message,
     actorName,
   });
@@ -241,11 +263,11 @@ export async function notifyAssignment(opts: {
     email
       ? {
           to: email,
-          subject: interpolateVars(nl.emailSubjectAssigned, vars),
-          text: `${nl.assignedTitle}\n\n${message}\n\n${ctaUrl}\n\n${nl.emailFooter}`,
+          subject: truncateWithEllipsis(fillTemplateText(nl.emailSubjectAssigned, vars), SUBJECT_MAX_LEN),
+          text: `${nl.assignedTitle}\n\n${fillTemplateText(nl.assignedBody, vars, { isolate: true })}\n\n${ctaUrl}\n\n${nl.emailFooter}`,
           html: buildEmailHtml({
             title: nl.assignedTitle,
-            body: message,
+            bodyHtml: fillTemplateHtml(nl.assignedBody, vars),
             ctaLabel: nl.emailViewCase,
             ctaUrl,
             footer: nl.emailFooter,
@@ -266,14 +288,15 @@ export async function notifyAssignment(opts: {
 export async function notifyStageDesigned(opts: {
   caseId: string;
   caseRef: string;
-  caseTitle?: string;
+  /** Story title resolved server-side (resolveCaseTitleServer); null/undefined ⇒ caseRef is shown. */
+  caseTitle?: string | null;
   actorUid: string;
   /** Accepted for call-site compatibility; no longer used (actor shown by name only). */
   actorEmail?: string | null;
 }): Promise<void> {
   const { caseId, caseRef, actorUid } = opts;
   const nl = getNotificationLabels();
-  const vars = { ref: caseRef };
+  const { storedTitle, ...vars } = titleVars(caseRef, opts.caseTitle);
 
   const eligibleRoles = new Set(rolesThatCanTargetStatus("designed"));
   const allUsers = await fetchAllActiveUsers();
@@ -288,13 +311,14 @@ export async function notifyStageDesigned(opts: {
     `[notifications] designed recipients=${recipients.length} withEmail=${recipients.filter((u) => u.email).length}`,
   );
 
-  const message = interpolateVars(nl.designedBody, vars);
-  const subject = interpolateVars(nl.emailSubjectDesigned, vars);
+  const message = fillTemplateText(nl.designedBody, vars);
+  const subject = truncateWithEllipsis(fillTemplateText(nl.emailSubjectDesigned, vars), SUBJECT_MAX_LEN);
+  const textBody = fillTemplateText(nl.designedBody, vars, { isolate: true });
   const actorName = await resolveActorName(actorUid);
   const ctaUrl = `${DASHBOARD_URL}/dashboard`;
   const html = buildEmailHtml({
     title: nl.designedTitle,
-    body: message,
+    bodyHtml: fillTemplateHtml(nl.designedBody, vars),
     ctaLabel: nl.emailViewCase,
     ctaUrl,
     footer: nl.emailFooter,
@@ -308,6 +332,7 @@ export async function notifyStageDesigned(opts: {
         type: "designed",
         caseId,
         caseRef,
+        ...(storedTitle ? { caseTitle: storedTitle } : {}),
         message,
         actorName,
       });
@@ -317,7 +342,7 @@ export async function notifyStageDesigned(opts: {
           ? {
               to: u.email,
               subject,
-              text: `${nl.designedTitle}\n\n${message}\n\n${ctaUrl}\n\n${nl.emailFooter}`,
+              text: `${nl.designedTitle}\n\n${textBody}\n\n${ctaUrl}\n\n${nl.emailFooter}`,
               html,
             }
           : null,
