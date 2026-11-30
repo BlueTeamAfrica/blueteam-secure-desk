@@ -158,6 +158,71 @@
  text     : "أُسندت إليك المادة: ⁨عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً عنوان طويل جداً⁩"
 ```
 
+## C. OneDrive stage folder names without a number prefix (follow-up commit)
+
+`factsd.ts` → `integrations.oneDrive.stageFolderMap` now holds exactly these names, with no number prefix:
+
+| Status | Before | After |
+|---|---|---|
+| incoming | `1 التقديم` | `تقديم` |
+| raw | `2 مواد خام` | `مواد خام` |
+| first_edit | `3 تحرير أول` | `تحرير أول` |
+| second_edit | `4 تحرير ثاني` | `تحرير ثاني` |
+| in_review | `5 تصحيح` | `تصحيح` |
+| reviewed | `6 مصحح` | `مصحح` |
+| designed | `7 مصمم` | `مصمم` |
+
+**Only the OneDrive folder names changed.**
+- The board labels in the UI come from `app/_lib/i18n/ar.ts` and were not touched. The board still says "التقديم".
+- `stageFolderMap` is read only by the OneDrive path helpers (`oneDrivePaths.ts`, the sync server's stage list, and the Diagnose route) and by the export-package preview destination. No UI label reads it.
+
+**Order in OneDrive.** Without prefixes, OneDrive sorts the folders alphabetically, not in board order: تحرير أول، تحرير ثاني، تصحيح، تقديم، مصحح، مصمم، مواد خام.
+
+**Folders already created under the old names stay where they are:**
+- Any stage folders already created with the numbered names (`1 التقديم`…) remain in OneDrive. New moves go to the unnumbered folders.
+- An existing case folder is found by its stored ID, so the next stage move moves it into the new-named stage folder.
+- The old stage folders themselves are not deleted or renamed.
+
+**Docs:** the stage table in `ONEDRIVE_AUDIT.md` (from the earlier branch) still lists "التقديم" for incoming. I left it unchanged because this request was limited to `factsd.ts`.
+
+**Checks:**
+- `npx tsc --noEmit`: exit 0.
+- `npm run lint`: exit 0, with 0 problems.
+- `npm run build`: exit 0.
+
+**Diff:**
+```diff
+diff --git a/app/_lib/org/configs/factsd.ts b/app/_lib/org/configs/factsd.ts
+index 64e1129..1d65d14 100644
+--- a/app/_lib/org/configs/factsd.ts
++++ b/app/_lib/org/configs/factsd.ts
+@@ -475,15 +475,16 @@ export const factsdWorkspaceConfig: WorkspaceConfig = {
+     oneDrive: {
+       enabled: true,
+       rootFolderName: "dashboard test",
+-      // Arabic board stage names (app/_lib/i18n/ar.ts), prefixed "1 "…"7 " so OneDrive sorts them in board order.
++      // OneDrive stage folder names only (no number prefix). Board labels in the UI are separate
++      // (app/_lib/i18n/ar.ts) and unchanged — e.g. the board says "التقديم", the folder is "تقديم".
+       stageFolderMap: {
+-        incoming: "1 التقديم",
+-        raw: "2 مواد خام",
+-        first_edit: "3 تحرير أول",
+-        second_edit: "4 تحرير ثاني",
+-        in_review: "5 تصحيح",
+-        reviewed: "6 مصحح",
+-        designed: "7 مصمم",
++        incoming: "تقديم",
++        raw: "مواد خام",
++        first_edit: "تحرير أول",
++        second_edit: "تحرير ثاني",
++        in_review: "تصحيح",
++        reviewed: "مصحح",
++        designed: "مصمم",
+       },
+       manualExportFolderName: "Exports",
+     },
+```
+
 ## Merge (you run these)
 ```
 git fetch origin
