@@ -475,15 +475,15 @@ export const factsdWorkspaceConfig: WorkspaceConfig = {
     oneDrive: {
       enabled: true,
       rootFolderName: "dashboard test",
-      // Same Arabic stage names as the board (app/_lib/i18n/ar.ts). No numeric prefix.
+      // Arabic board stage names (app/_lib/i18n/ar.ts), prefixed "1 "…"7 " so OneDrive sorts them in board order.
       stageFolderMap: {
-        incoming: "التقديم",
-        raw: "مواد خام",
-        first_edit: "تحرير أول",
-        second_edit: "تحرير ثاني",
-        in_review: "تصحيح",
-        reviewed: "مصحح",
-        designed: "مصمم",
+        incoming: "1 التقديم",
+        raw: "2 مواد خام",
+        first_edit: "3 تحرير أول",
+        second_edit: "4 تحرير ثاني",
+        in_review: "5 تصحيح",
+        reviewed: "6 مصحح",
+        designed: "7 مصمم",
       },
       manualExportFolderName: "Exports",
     },

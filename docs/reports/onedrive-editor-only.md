@@ -21,7 +21,7 @@ There were no production reads or writes, and no secrets were read or printed. T
   - reviewed → مصحح
   - designed → مصمم
 - These match the board labels in `app/_lib/i18n/ar.ts:540-546`.
-- **Numbering prefix:** factsd had none ("incoming", "raw", "first edit"…). demoNgo uses `01 Intake`…`07 Archive`. I added no prefix, as asked. OneDrive sorts names alphabetically, so the folders will not appear in workflow order (see Decisions).
+- **Numbering prefix:** superseded by the "Update" section below.
 
 **Encoding bug found and fixed.** All OneDrive names went through `safeExportName`, which keeps only `[a-zA-Z0-9 .,_-()[]{}]` after NFKD.
 - Every Arabic stage name would have collapsed to the same folder, `export`.
@@ -114,6 +114,75 @@ If you remove the workspace field before the editor connects, background sync re
 "أ" → "أ" → %D8%A3
 NFD alef+hamza normalised to U+0623: true
 dashboard%20test/%D8%AA%D8%AD%D8%B1%D9%8A%D8%B1%20%D8%A3%D9%88%D9%84/Exports
+```
+
+
+## Update: numbered stage folders (2026-11-30, follow-up commit)
+
+Per your instruction, the seven stage folder names in `factsd.ts` `stageFolderMap` now start with a Western digit and a space, in board order:
+- `1 التقديم`
+- `2 مواد خام`
+- `3 تحرير أول`
+- `4 تحرير ثاني`
+- `5 تصحيح`
+- `6 مصحح`
+- `7 مصمم`
+
+The comment beside the map says why the prefix is there.
+
+Only `factsd.ts` changed. The names go through the existing `oneDrivePathSegment` / `oneDriveStageFolderPath` helpers, which leave them unchanged.
+
+Not changed:
+- **`ONEDRIVE_AUDIT.md`:** its stage table still lists the names without prefixes. I kept it unchanged because you asked for changes only in `factsd.ts`.
+- **demoNgo:** unchanged (`01 Intake`…).
+
+Checks:
+- `npm run lint`: exit 0, with 0 errors and the same 2 old warnings.
+- `npx tsc --noEmit`: exit 0.
+- `npm run build`: exit 0.
+
+Encoding and sort check. The prefixed names come out of the sanitiser unchanged, and they sort into board order:
+```
+"1 التقديم" → unchanged: true → dashboard%20test/1%20%D8%A7%D9%84%D8%AA%D9%82%D8%AF%D9%8A%D9%85
+"2 مواد خام" → unchanged: true → dashboard%20test/2%20%D9%85%D9%88%D8%A7%D8%AF%20%D8%AE%D8%A7%D9%85
+"3 تحرير أول" → unchanged: true → dashboard%20test/3%20%D8%AA%D8%AD%D8%B1%D9%8A%D8%B1%20%D8%A3%D9%88%D9%84
+"4 تحرير ثاني" → unchanged: true → dashboard%20test/4%20%D8%AA%D8%AD%D8%B1%D9%8A%D8%B1%20%D8%AB%D8%A7%D9%86%D9%8A
+"5 تصحيح" → unchanged: true → dashboard%20test/5%20%D8%AA%D8%B5%D8%AD%D9%8A%D8%AD
+"6 مصحح" → unchanged: true → dashboard%20test/6%20%D9%85%D8%B5%D8%AD%D8%AD
+"7 مصمم" → unchanged: true → dashboard%20test/7%20%D9%85%D8%B5%D9%85%D9%85
+sorted: 1 التقديم | 2 مواد خام | 3 تحرير أول | 4 تحرير ثاني | 5 تصحيح | 6 مصحح | 7 مصمم
+```
+
+Diff:
+```diff
+diff --git a/app/_lib/org/configs/factsd.ts b/app/_lib/org/configs/factsd.ts
+index 6e3cfe9..5f74317 100644
+--- a/app/_lib/org/configs/factsd.ts
++++ b/app/_lib/org/configs/factsd.ts
+@@ -475,15 +475,15 @@ export const factsdWorkspaceConfig: WorkspaceConfig = {
+     oneDrive: {
+       enabled: true,
+       rootFolderName: "dashboard test",
+-      // Same Arabic stage names as the board (app/_lib/i18n/ar.ts). No numeric prefix.
++      // Arabic board stage names (app/_lib/i18n/ar.ts), prefixed "1 "…"7 " so OneDrive sorts them in board order.
+       stageFolderMap: {
+-        incoming: "التقديم",
+-        raw: "مواد خام",
+-        first_edit: "تحرير أول",
+-        second_edit: "تحرير ثاني",
+-        in_review: "تصحيح",
+-        reviewed: "مصحح",
+-        designed: "مصمم",
++        incoming: "1 التقديم",
++        raw: "2 مواد خام",
++        first_edit: "3 تحرير أول",
++        second_edit: "4 تحرير ثاني",
++        in_review: "5 تصحيح",
++        reviewed: "6 مصحح",
++        designed: "7 مصمم",
+       },
+       manualExportFolderName: "Exports",
+     },
 ```
 
 ## Merge (you run these)
