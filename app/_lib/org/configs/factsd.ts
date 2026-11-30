@@ -424,6 +424,15 @@ const settingsLabels: WorkspaceSettingsLabels = {
   oneDriveDiagRunning: "Running…",
   oneDriveDiagButton: "Diagnose connection",
   oneDriveRestrictedNotice: "OneDrive connections are available to workspace owners and admins.",
+  oneDriveWorkspaceLabel: "Workspace sync account",
+  oneDriveWorkspaceHint: "All automatic syncing (new cases, stage moves, DOCX refresh) goes to this account's OneDrive.",
+  oneDrivePersonalLabel: "Your export account",
+  oneDrivePersonalHint: "Used only when you press “Export to OneDrive” on a case.",
+  oneDriveAccountUnknown: "account name unavailable",
+  oneDriveReplaceTitle: "Replace the OneDrive connection?",
+  oneDriveReplaceBody: "This will replace the connection for {account} — all syncing will go to the new account.",
+  oneDriveReplaceConfirm: "Replace connection",
+  oneDriveReplaceCancel: "Cancel",
   sectionTeamAccessTitle: "Team access",
   sectionTeamAccessBody:
     "Invitations and role changes will be available here once member management is turned on for your workspace.",
@@ -464,20 +473,19 @@ export const factsdWorkspaceConfig: WorkspaceConfig = {
   integrations: {
     exportProvider: "manualDownload",
     oneDrive: {
-      // TEST: using SecureDesk-Test in Mohamed's personal OneDrive.
-      // Production: change rootFolderName to "Atar Editorial/Editorial - Arabic"
-      // (or the full path from Arif Sawi's drive root) and re-enable.
       enabled: true,
-      rootFolderName: "SecureDesk-Test",
+      rootFolderName: "dashboard test",
+      // Same Arabic stage names as the board (app/_lib/i18n/ar.ts). No numeric prefix.
       stageFolderMap: {
-        incoming: "incoming",
-        raw: "raw",
-        first_edit: "first edit",
-        second_edit: "second edit",
-        in_review: "in_review",
-        reviewed: "reviewed",
-        designed: "designed",
+        incoming: "التقديم",
+        raw: "مواد خام",
+        first_edit: "تحرير أول",
+        second_edit: "تحرير ثاني",
+        in_review: "تصحيح",
+        reviewed: "مصحح",
+        designed: "مصمم",
       },
+      manualExportFolderName: "Exports",
     },
   },
   deskLabels,

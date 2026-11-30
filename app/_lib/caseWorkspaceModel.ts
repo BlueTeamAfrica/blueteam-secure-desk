@@ -557,10 +557,3 @@ export function priorityBadgeClass(p: PriorityLevel): string {
   return "badge badge-route";
 }
 
-export const MOCK_OWNER_OPTIONS: { id: string; name: string; type: "person" | "team" }[] = [
-  { id: "desk-verification", name: "Verification Desk", type: "team" },
-  { id: "desk-editorial", name: "Editorial Desk", type: "team" },
-  { id: "team-security", name: "Security Team", type: "team" },
-  { id: "desk-legal", name: "Legal Desk", type: "team" },
-  { id: "person-mohamed", name: "Mohamed", type: "person" },
-];

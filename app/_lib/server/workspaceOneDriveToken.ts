@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getOneDriveTokenSet, setOneDriveTokenSet } from "@/app/_lib/server/onedriveTokenStore";
+import { getOneDriveTokenSet, setOneDriveTokenSet, withWorkspaceAccountIdentity } from "@/app/_lib/server/onedriveTokenStore";
 import { refreshAccessToken } from "@/app/_lib/server/microsoftDelegatedOAuth";
 
 /**
@@ -30,14 +30,14 @@ export async function getValidWorkspaceAccessToken(): Promise<string | null> {
     const expiresAt = new Date(
       Date.now() + Math.max(30, refreshed.expiresIn ?? 3600) * 1000,
     ).toISOString();
-    const tokenSet = {
+    const tokenSet = withWorkspaceAccountIdentity(token, {
       access_token: refreshed.accessToken,
       refresh_token: refreshed.refreshToken ?? token.refresh_token,
       expires_in: refreshed.expiresIn,
       expires_at: expiresAt,
       scope: refreshed.scope,
       token_type: refreshed.tokenType,
-    };
+    });
     await setOneDriveTokenSet(tokenSet);
     return tokenSet.access_token;
   } catch {

@@ -4,8 +4,12 @@ export type IntegrationProvider = "oneDrive" | "googleDrive" | "manualDownload" 
 
 export type OneDriveIntegrationConfig = {
   enabled: boolean;
+  /** Folder at the drive root of the connected editor's OneDrive. The only place it is set. */
   rootFolderName: string;
+  /** One subfolder per stage, inside rootFolderName. */
   stageFolderMap: Record<CaseStatus, string>;
+  /** Subfolder of rootFolderName for the case page's manual "Export to OneDrive" button. */
+  manualExportFolderName: string;
 };
 
 export type IntegrationConfig = {

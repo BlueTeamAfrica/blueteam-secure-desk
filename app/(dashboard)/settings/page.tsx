@@ -3,7 +3,13 @@
 import { useAuth } from "@/app/_components/auth/AuthContext";
 import { mayAccessSettingsInUi } from "@/app/_lib/rbac";
 import { getFirebaseAuth } from "@/app/_lib/firebase/auth";
-import { fetchOneDriveStatus, startOneDriveConnect } from "@/app/_lib/integrations/onedrive/client";
+import {
+  fetchOneDriveStatus,
+  formatOneDriveAccount,
+  startOneDriveConnect,
+  type OneDriveStatus,
+} from "@/app/_lib/integrations/onedrive/client";
+import { fillTemplate } from "@/app/_lib/i18n/format";
 import { useEffect, useMemo, useState } from "react";
 import { useDashboardBranding } from "@/app/_components/dashboard/WorkspaceBrandingProvider";
 
@@ -16,7 +22,8 @@ export default function SettingsPage() {
   const sl = labels.settingsLabels;
 
   const [oneDriveConnected, setOneDriveConnected] = useState<boolean | null>(null);
-  const [oneDriveAccountEmail, setOneDriveAccountEmail] = useState<string | null>(null);
+  const [oneDriveStatus, setOneDriveStatus] = useState<OneDriveStatus | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [oneDriveBusy, setOneDriveBusy] = useState(false);
   const [oneDriveError, setOneDriveError] = useState<string | null>(null);
 
@@ -31,6 +38,25 @@ export default function SettingsPage() {
     };
   }, []);
 
+  function startConnect() {
+    setOneDriveError(null);
+    setOneDriveBusy(true);
+    (async () => {
+      try {
+        const result = await startOneDriveConnect({ getIdToken: idTokenFn });
+        if (!result.ok) {
+          setOneDriveError(result.error);
+          return;
+        }
+        window.location.assign(result.url);
+      } catch {
+        setOneDriveError("Could not start OneDrive connection.");
+      } finally {
+        setOneDriveBusy(false);
+      }
+    })();
+  }
+
   useEffect(() => {
     if (!sessionReady || !canSeeIntegrations) {
       setOneDriveConnected(null);
@@ -44,11 +70,11 @@ export default function SettingsPage() {
       if (cancelled) return;
       if (!result.ok) {
         setOneDriveConnected(false);
-        setOneDriveAccountEmail(null);
+        setOneDriveStatus(null);
         return;
       }
       setOneDriveConnected(result.connected);
-      setOneDriveAccountEmail(result.accountEmail ?? null);
+      setOneDriveStatus(result);
     })();
     return () => {
       cancelled = true;
@@ -109,36 +135,95 @@ export default function SettingsPage() {
               <button
                 type="button"
                 className="btn"
-                disabled={oneDriveBusy}
+                disabled={oneDriveBusy || confirmReplace}
                 onClick={() => {
                   setOneDriveError(null);
-                  setOneDriveBusy(true);
-                  (async () => {
-                    try {
-                      const result = await startOneDriveConnect({ getIdToken: idTokenFn });
-                      if (!result.ok) {
-                        setOneDriveError(result.error);
-                        return;
-                      }
-                      window.location.assign(result.url);
-                    } catch {
-                      setOneDriveError("Could not start OneDrive connection.");
-                    } finally {
-                      setOneDriveBusy(false);
-                    }
-                  })();
+                  // Connecting as owner/admin replaces the workspace connection: confirm first.
+                  if (oneDriveConnected) {
+                    setConfirmReplace(true);
+                    return;
+                  }
+                  startConnect();
                 }}
               >
                 {oneDriveConnected ? (sl?.oneDriveReconnect ?? "Reconnect OneDrive") : (sl?.oneDriveConnect ?? "Connect OneDrive")}
               </button>
-              <div className="small-muted" style={{ alignSelf: "center" }}>
-                {oneDriveConnected === null
-                  ? (sl?.oneDriveCheckingStatus ?? "Checking status…")
-                  : oneDriveConnected
-                    ? `${sl?.oneDriveConnected ?? "Connected"}${oneDriveAccountEmail ? ` · ${oneDriveAccountEmail}` : ""}`
-                    : (sl?.oneDriveNotConnected ?? "Not connected")}
-              </div>
+              {oneDriveConnected === null ? (
+                <div className="small-muted" style={{ alignSelf: "center" }}>
+                  {sl?.oneDriveCheckingStatus ?? "Checking status…"}
+                </div>
+              ) : null}
             </div>
+            {oneDriveConnected !== null ? (
+              <dl className="stack-8" style={{ margin: 0 }}>
+                <div>
+                  <dt className="side-label">{sl?.oneDriveWorkspaceLabel ?? "Workspace sync account"}</dt>
+                  <dd style={{ margin: 0 }}>
+                    {oneDriveConnected ? (
+                      <bdi>
+                        {formatOneDriveAccount(oneDriveStatus?.account ?? null) ??
+                          `${sl?.oneDriveConnected ?? "Connected"} · ${sl?.oneDriveAccountUnknown ?? "account name unavailable"}`}
+                      </bdi>
+                    ) : (
+                      sl?.oneDriveNotConnected ?? "Not connected"
+                    )}
+                  </dd>
+                  <div className="small-muted">
+                    {sl?.oneDriveWorkspaceHint ?? "All automatic syncing (new cases, stage moves, DOCX refresh) goes to this account's OneDrive."}
+                  </div>
+                </div>
+                <div>
+                  <dt className="side-label">{sl?.oneDrivePersonalLabel ?? "Your export account"}</dt>
+                  <dd style={{ margin: 0 }}>
+                    {oneDriveStatus?.personal.connected ? (
+                      <bdi>
+                        {formatOneDriveAccount(oneDriveStatus.personal.account) ??
+                          `${sl?.oneDriveConnected ?? "Connected"} · ${sl?.oneDriveAccountUnknown ?? "account name unavailable"}`}
+                      </bdi>
+                    ) : (
+                      sl?.oneDriveNotConnected ?? "Not connected"
+                    )}
+                  </dd>
+                  <div className="small-muted">
+                    {sl?.oneDrivePersonalHint ?? "Used only when you press “Export to OneDrive” on a case."}
+                  </div>
+                </div>
+              </dl>
+            ) : null}
+            {confirmReplace ? (
+              <div className="alert alert-danger stack-8" role="alertdialog" aria-labelledby="onedrive-replace-title">
+                <div id="onedrive-replace-title" style={{ fontWeight: 600 }}>
+                  {sl?.oneDriveReplaceTitle ?? "Replace the OneDrive connection?"}
+                </div>
+                <div>
+                  {fillTemplate(
+                    sl?.oneDriveReplaceBody ??
+                      "This will replace the connection for {account} — all syncing will go to the new account.",
+                    {
+                      account:
+                        formatOneDriveAccount(oneDriveStatus?.account ?? null) ??
+                        (sl?.oneDriveAccountUnknown ?? "account name unavailable"),
+                    },
+                  )}
+                </div>
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={oneDriveBusy}
+                    onClick={() => {
+                      setConfirmReplace(false);
+                      startConnect();
+                    }}
+                  >
+                    {sl?.oneDriveReplaceConfirm ?? "Replace connection"}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setConfirmReplace(false)}>
+                    {sl?.oneDriveReplaceCancel ?? "Cancel"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {oneDriveError ? (
               <div className="alert alert-danger" role="alert">
                 {oneDriveError}

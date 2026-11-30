@@ -102,6 +102,7 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
         reviewed: "06 Resolved",
         designed: "07 Archive",
       },
+      manualExportFolderName: "Exports",
     },
   },
   deskLabels: {
@@ -403,6 +404,15 @@ export const demoNgoWorkspaceConfig: WorkspaceConfig = {
     oneDriveDiagRunning: "Running…",
     oneDriveDiagButton: "Diagnose connection",
     oneDriveRestrictedNotice: "OneDrive connections are available to workspace owners and admins.",
+    oneDriveWorkspaceLabel: "Workspace sync account",
+    oneDriveWorkspaceHint: "All automatic syncing (new cases, stage moves, DOCX refresh) goes to this account's OneDrive.",
+    oneDrivePersonalLabel: "Your export account",
+    oneDrivePersonalHint: "Used only when you press “Export to OneDrive” on a case.",
+    oneDriveAccountUnknown: "account name unavailable",
+    oneDriveReplaceTitle: "Replace the OneDrive connection?",
+    oneDriveReplaceBody: "This will replace the connection for {account} — all syncing will go to the new account.",
+    oneDriveReplaceConfirm: "Replace connection",
+    oneDriveReplaceCancel: "Cancel",
     sectionTeamAccessTitle: "Team access",
     sectionTeamAccessBody:
       "Invitations and role changes will be available here once member management is turned on for your workspace.",

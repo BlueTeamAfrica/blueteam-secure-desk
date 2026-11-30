@@ -4,7 +4,7 @@ import { getWorkspaceConfig } from "@/app/_lib/org/getWorkspaceConfig";
 import { getOneDriveTokenSet } from "@/app/_lib/server/onedriveTokenStore";
 import { getValidWorkspaceAccessToken } from "@/app/_lib/server/workspaceOneDriveToken";
 import { graphListFolderChildren } from "@/app/_lib/server/workspaceOneDriveGraph";
-import { safeExportName } from "@/app/_lib/integrations/safeExportName";
+import { oneDriveAllStageFolderPaths, oneDriveManualExportFolderPath, oneDriveRootPath } from "@/app/_lib/integrations/oneDrivePaths";
 
 export const runtime = "nodejs";
 
@@ -39,7 +39,8 @@ export async function GET(request: NextRequest) {
   const cfg = getWorkspaceConfig().integrations;
   report.exportProvider = cfg.exportProvider;
   report.oneDriveEnabled = cfg.oneDrive?.enabled ?? false;
-  report.oneDriveRootFolder = cfg.oneDrive?.rootFolderName ?? null;
+  report.oneDriveRootFolder = cfg.oneDrive ? oneDriveRootPath() : null;
+  report.manualExportFolder = cfg.oneDrive ? oneDriveManualExportFolderPath() : null;
   report.isOneDriveEnabled =
     cfg.exportProvider === "oneDrive" || cfg.oneDrive?.enabled === true;
 
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
 
   // Step 5: if we have a token, probe the root folder
   if (accessToken && cfg.oneDrive?.rootFolderName) {
-    const root = safeExportName(cfg.oneDrive.rootFolderName, { maxLen: 128 });
+    const root = oneDriveRootPath();
     try {
       const children = await graphListFolderChildren({
         accessToken,
@@ -81,11 +82,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Step 6: probe each stage folder
-    const stageFolderMap = cfg.oneDrive.stageFolderMap ?? {};
+    // Same path builder as the sync, so Diagnose shows exactly where files go.
     const stageProbes: Record<string, unknown> = {};
-    for (const [stage, folderName] of Object.entries(stageFolderMap)) {
-      const safeName = safeExportName(folderName, { maxLen: 60 });
-      const folderPath = `${root}/${safeName}`;
+    for (const { stage, path: folderPath } of oneDriveAllStageFolderPaths()) {
       try {
         const children = await graphListFolderChildren({ accessToken, folderPath });
         stageProbes[stage] = `ok (${children.length} file(s)) → "${folderPath}"`;

@@ -1,4 +1,5 @@
 import "server-only";
+import { encodeOneDrivePath } from "@/app/_lib/integrations/oneDrivePaths";
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 
@@ -8,17 +9,8 @@ export type GraphFileItem = {
   webUrl: string | null;
 };
 
-/**
- * Encode a drive-relative path for the Graph API.
- * Each path segment is percent-encoded but slashes are preserved as separators.
- * e.g. "Atar Editorial/Editorial - Arabic/incoming" → "Atar%20Editorial/Editorial%20-%20Arabic/incoming"
- */
-function encodeDrivePath(path: string): string {
-  return path
-    .split("/")
-    .map((seg) => encodeURIComponent(seg))
-    .join("/");
-}
+/** Per-segment percent-encoding (Arabic-safe); shared with the export routes. */
+const encodeDrivePath = encodeOneDrivePath;
 
 function extractGraphError(json: unknown): string | null {
   if (!json || typeof json !== "object") return null;
@@ -216,7 +208,7 @@ export async function graphCopyItemAndWait(args: {
   accessToken: string;
   /** Graph item ID of the item to copy. */
   itemId: string;
-  /** Drive-relative path of the destination folder, e.g. "SecureDesk-Test/raw" */
+  /** Drive-relative path of the destination folder, e.g. "<root>/<stage>" */
   destinationFolderPath: string;
   /** Name for the copy in the destination folder. */
   newName: string;
@@ -310,7 +302,7 @@ export async function graphCopyItemAndWait(args: {
  */
 export async function graphEnsureFolder(args: {
   accessToken: string;
-  /** Drive-relative folder path, e.g. "SecureDesk-Test/raw" */
+  /** Drive-relative folder path, e.g. "<root>/<stage>" */
   folderPath: string;
 }): Promise<GraphFileItem> {
   // Fast path — folder already exists.

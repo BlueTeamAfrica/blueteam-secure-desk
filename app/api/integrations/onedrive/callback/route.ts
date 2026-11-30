@@ -3,6 +3,7 @@ import { exchangeAuthCode } from "@/app/_lib/server/microsoftDelegatedOAuth";
 import { consumeAuthState, setPersonalOneDriveToken } from "@/app/_lib/server/personalOneDriveTokenStore";
 import { fetchWorkspaceRole } from "@/app/_lib/server/workspaceRole";
 import { setOneDriveTokenSet } from "@/app/_lib/server/onedriveTokenStore";
+import { fetchMicrosoftIdentity } from "@/app/_lib/server/microsoftProfile";
 
 export const runtime = "nodejs";
 
@@ -30,28 +31,17 @@ export async function GET(request: NextRequest) {
     const token = await exchangeAuthCode({ code, codeVerifier: pending.codeVerifier });
     const expiresAt = new Date(Date.now() + Math.max(30, token.expiresIn ?? 3600) * 1000).toISOString();
 
-    // Fetch account identity for display (email/id), without storing raw tokens client-side.
-    let accountEmail: string | undefined;
-    let providerUserId: string | undefined;
-    try {
-      const meRes = await fetch("https://graph.microsoft.com/v1.0/me", {
-        headers: { Authorization: `Bearer ${token.accessToken}` },
-      });
-      const me = (await meRes.json().catch(() => null)) as Record<string, unknown> | null;
-      if (me && typeof me.id === "string") providerUserId = me.id;
-      const email = typeof me?.mail === "string" ? me.mail : typeof me?.userPrincipalName === "string" ? me.userPrincipalName : null;
-      if (email) accountEmail = email;
-    } catch {
-      /* ignore */
-    }
-
+    // Account identity for display in Settings (name + email). Raw tokens never reach the client.
+    const identity = await fetchMicrosoftIdentity(token.accessToken);
+    const connectedAt = new Date().toISOString();
     await setPersonalOneDriveToken(pending.uid, {
       accessToken: token.accessToken,
       refreshToken: token.refreshToken,
       expiresAt,
-      connectedAt: new Date().toISOString(),
-      accountEmail,
-      providerUserId,
+      connectedAt,
+      accountEmail: identity.email,
+      accountName: identity.name,
+      providerUserId: identity.id,
     });
 
     // For owners and admins, promote this connection to the workspace-level token store.
@@ -68,6 +58,11 @@ export async function GET(request: NextRequest) {
         expires_in: token.expiresIn,
         scope: token.scope,
         token_type: token.tokenType,
+        account_email: identity.email,
+        account_name: identity.name,
+        provider_user_id: identity.id,
+        connected_at: connectedAt,
+        connected_by_uid: pending.uid,
       });
     }
 

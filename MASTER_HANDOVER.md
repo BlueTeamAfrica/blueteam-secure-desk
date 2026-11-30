@@ -77,7 +77,7 @@
 - Auth: Firebase email/password; `adminUsers/{uid}.active`; role from `/api/me` + `users/{uid}`.
 - Server-only decrypt: `app/api/admin/submissions/[id]/decrypt/route.ts`.
 - Case model centralized: `app/_lib/caseWorkspaceModel.ts`.
-- Export: DOCX manual download (UI export button). OneDrive workspace pipeline is **live and enabled** (`factsd` config `oneDrive.enabled: true`); currently routed to `SecureDesk-Test` in Mohamed's personal OneDrive (test). `exportProvider: "manualDownload"` controls the UI button only, not the background sync. Personal OneDrive export also available per-user.
+- Export: DOCX manual download (UI export button). OneDrive workspace pipeline is **live and enabled** (`factsd` config `oneDrive.enabled: true`); routed to the workspace connection's OneDrive under `integrations.oneDrive.rootFolderName` (factsd.ts) with Arabic stage subfolders; the workspace connection is whichever owner/admin last connected in Settings (shown there by name + email). `exportProvider: "manualDownload"` controls the UI button only, not the background sync. Personal OneDrive export also available per-user.
 - Branded routes: `/dashboard`, `/sudanfacts` (re-exports same shell — no duplicated logic).
 - Editorial manifest generation on `dev`/`build`.
 - Firebase Admin via `FIREBASE_SERVICE_ACCOUNT_BASE64` (Vercel-friendly).

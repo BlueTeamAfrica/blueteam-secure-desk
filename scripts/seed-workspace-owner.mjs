@@ -6,7 +6,7 @@
  *   2. FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY  — legacy trio
  *
  * Usage:
- *   node scripts/seed-workspace-owner.mjs eldabyk@gmail.com
+ *   node scripts/seed-workspace-owner.mjs <email>
  *
  * The account must already exist in Firebase Auth (password sign-in).
  */
@@ -14,7 +14,11 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
-const emailArg = process.argv[2] || "eldabyk@gmail.com";
+const emailArg = process.argv[2];
+if (!emailArg) {
+  console.error("Usage: node scripts/seed-workspace-owner.mjs <email>");
+  process.exit(1);
+}
 
 function initAdmin() {
   if (getApps()[0]) return;

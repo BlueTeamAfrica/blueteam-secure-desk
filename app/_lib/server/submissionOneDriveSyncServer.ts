@@ -5,7 +5,7 @@ import type { CaseStatus, SubmissionAttachment, WorkspaceCase } from "@/app/_lib
 import { extractDecryptedFiling } from "@/app/_lib/decryptedSubmissionReadout";
 import { getSubmissionDisplay } from "@/app/_lib/items/getSubmissionDisplay";
 import { mapSubmissionToItem } from "@/app/_lib/items/mapSubmissionToItem";
-import { safeExportName } from "@/app/_lib/integrations/safeExportName";
+import { oneDrivePathSegment, oneDriveStageFolderPath } from "@/app/_lib/integrations/oneDrivePaths";
 import { getWorkspaceConfig } from "@/app/_lib/org/getWorkspaceConfig";
 import { decryptEncryptedPayloadFieldToJson } from "@/app/_lib/server/decryptEncryptedPayload";
 import { getAdminFirestore } from "@/app/_lib/server/firebaseAdmin";
@@ -37,31 +37,23 @@ function isOneDriveEnabled(): boolean {
 }
 
 /**
- * Build the drive-relative folder path for a given stage.
- * e.g. "SecureDesk-Test/raw"
- *
- * Reads directly from oneDrive.rootFolderName + oneDrive.stageFolderMap so
- * the path is always correct regardless of what exportProvider is set to.
- * (exportProvider controls the UI export button; this sync runs independently.)
+ * Build the drive-relative folder path for a given stage: "<root>/<stage>".
+ * Root and stage names come only from integrations.oneDrive in the workspace config,
+ * regardless of exportProvider (exportProvider controls the UI export adapter; this
+ * sync runs independently).
  */
 function buildStageFolderPath(status: CaseStatus): string {
-  const cfg = getWorkspaceConfig().integrations.oneDrive;
-  if (!cfg) throw new Error("OneDrive config (integrations.oneDrive) is not defined in workspace config.");
-  const root = safeExportName(cfg.rootFolderName, { maxLen: 128 });
-  const stageName = cfg.stageFolderMap[status];
-  const folder = safeExportName(stageName ?? status, { maxLen: 60 });
-  return `${root}/${folder}`;
+  return oneDriveStageFolderPath(status);
 }
 
 /**
- * Build the drive path for a submission's subfolder.
- * e.g. "SecureDesk-Test/raw/CASE-WCVXC"
+ * Build the drive path for a submission's subfolder: "<root>/<stage>/<case folder>".
  *
  * All files for a submission (DOCX + attachments) live inside this subfolder.
  * Moving a stage = moving this subfolder, which carries all contents with it.
  */
 function buildSubmissionFolderPath(status: CaseStatus, folderName: string): string {
-  const safeName = safeExportName(folderName, { maxLen: 60 });
+  const safeName = oneDrivePathSegment(folderName, { maxLen: 60, fallback: "case" });
   return `${buildStageFolderPath(status)}/${safeName}`;
 }
 
@@ -83,7 +75,7 @@ async function buildFolderName(
       const json = decryptEncryptedPayloadFieldToJson(encryptedPayload);
       const filing = extractDecryptedFiling(json);
       const title = filing?.title?.trim();
-      if (title) return safeExportName(title, { maxLen: 60 });
+      if (title) return oneDrivePathSegment(title, { maxLen: 60, fallback: "case" });
     } catch { /* fall through to ref fallback */ }
   }
   const ref = display.displayRef?.trim();
@@ -120,7 +112,7 @@ async function uploadAttachmentsToFolder(args: {
   for (const att of args.attachments) {
     if (!att.storagePath?.trim()) continue;
     // Use original filename; sanitize for OneDrive path safety only.
-    const safeName = safeExportName(att.name || att.id || "attachment", { maxLen: 120 });
+    const safeName = oneDrivePathSegment(att.name || att.id || "attachment", { maxLen: 120, fallback: "attachment" });
     const filePath = `${args.folderPath}/${safeName}`;
     const bytes = await downloadAttachmentFromSupabase(att.storagePath);
     if (!bytes) continue; // download failed — skip silently

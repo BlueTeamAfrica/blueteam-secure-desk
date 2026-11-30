@@ -10,6 +10,7 @@ export type PersonalOneDriveTokenSet = {
   expiresAt: string; // ISO
   connectedAt: string; // ISO
   accountEmail?: string;
+  accountName?: string;
   providerUserId?: string;
 };
 
@@ -92,6 +93,7 @@ export async function getPersonalOneDriveToken(uid: string): Promise<PersonalOne
     expiresAt: o.expiresAt,
     connectedAt: o.connectedAt,
     accountEmail: typeof o.accountEmail === "string" ? o.accountEmail : undefined,
+    accountName: typeof o.accountName === "string" ? o.accountName : undefined,
     providerUserId: typeof o.providerUserId === "string" ? o.providerUserId : undefined,
   };
 }
