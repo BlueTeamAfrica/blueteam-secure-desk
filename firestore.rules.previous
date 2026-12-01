@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.active == true;
+    }
+
+    // Collections NOT covered by rules below (submissionAudit, onedriveAuthStates,
+    // integrations/*, settings/integrations): intentionally absent. These collections
+    // are written and read exclusively through Next.js API routes using the Firebase
+    // Admin SDK, which bypasses security rules. No client-side access is intended or
+    // needed. Do not add client-readable rules for them.
+
+    // Workspace branding
+    match /settings/branding {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // Reporter submissions
+    match /submissions/{doc} {
+      allow create: if true;          // reporters can submit
+      allow read, update: if isAdmin(); // only admins can read/update
+      allow delete: if false;          // no deletion from client
+    }
+
+    // Admin allowlist
+    match /adminUsers/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // User profiles
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // In-app notifications — read by the owning user only; all writes via Admin SDK only.
+    match /notifications/{uid}/items/{notifId} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+  }
+}
