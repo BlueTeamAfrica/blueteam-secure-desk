@@ -169,6 +169,90 @@ describe("create: rejected", () => {
   });
 });
 
+/**
+ * The app's real write path: unauthenticated REST createDocument with documentId, body built
+ * exactly like secure-reporter-app src/lib/submissions.ts:78-100 (integerValue as string,
+ * timestampValue, nullValue). Re-sends must keep getting 409, which the app counts as received.
+ */
+function restBody(attachments) {
+  const now = new Date().toISOString();
+  return {
+    fields: {
+      clientSubmissionId: { stringValue: "item-rest" },
+      attemptId: { stringValue: `item-rest-${Date.now()}` },
+      itemId: { stringValue: "item-rest" },
+      workflowStatus: { stringValue: "queued" },
+      encryptedPayload: { stringValue: "U2FsdGVkX1+ciphertext==" },
+      attachments: attachments.length
+        ? {
+            arrayValue: {
+              values: attachments.map((a) => ({
+                mapValue: {
+                  fields: {
+                    id: { stringValue: a.id },
+                    name: { stringValue: a.name },
+                    mimeType: { stringValue: a.mimeType },
+                    size: { integerValue: String(a.size) },
+                    storagePath: { stringValue: a.storagePath },
+                    uploadedAt: { timestampValue: now },
+                  },
+                },
+              })),
+            },
+          }
+        : { arrayValue: {} },
+      uploadedAt: { timestampValue: now },
+      createdAt: { stringValue: now },
+      updatedAt: { stringValue: now },
+      payloadVersion: { integerValue: "2" },
+      status: { stringValue: "received" },
+      processingStatus: { stringValue: "new" },
+      reviewedAt: { nullValue: null },
+      reviewerNote: { stringValue: "" },
+      reporterName: { stringValue: "Reporter Name" },
+      reporterRegion: { stringValue: "Khartoum" },
+      reporterPhone: { stringValue: "" },
+      reporterAlias: { stringValue: "" },
+    },
+  };
+}
+
+async function restCreate(docId, body) {
+  const host = process.env.FIRESTORE_EMULATOR_HOST;
+  const url = `http://${host}/v1/projects/${PROJECT_ID}/databases/(default)/documents/submissions?documentId=${docId}&key=fake-api-key`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" }, // no Authorization header, like the app
+    body: JSON.stringify(body),
+  });
+  await res.text();
+  return res.status;
+}
+
+describe("create: app REST request (unauthenticated)", () => {
+  const photo = { id: "att-1", name: "photo.jpg", mimeType: "image/jpeg", size: 123456, storagePath: "abc/att-1.jpg" };
+  it("succeeds with one attachment", async () => {
+    const status = await restCreate("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", restBody([photo]));
+    if (status !== 200) throw new Error(`expected 200, got ${status}`);
+  });
+  it("succeeds with no attachments", async () => {
+    const status = await restCreate("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", restBody([]));
+    if (status !== 200) throw new Error(`expected 200, got ${status}`);
+  });
+  it("re-send of the same id gets 409 ALREADY_EXISTS (app counts it as received)", async () => {
+    const id = "cccccccccccccccccccccccccccccccc";
+    const first = await restCreate(id, restBody([photo]));
+    const second = await restCreate(id, restBody([photo]));
+    if (first !== 200 || second !== 409) throw new Error(`expected 200 then 409, got ${first} then ${second}`);
+  });
+  it("forged admin field is refused (403)", async () => {
+    const body = restBody([]);
+    body.fields.caseStatus = { stringValue: "designed" };
+    const status = await restCreate("dddddddddddddddddddddddddddddddd", body);
+    if (status !== 403) throw new Error(`expected 403, got ${status}`);
+  });
+});
+
 describe("read/update/delete unchanged", () => {
   it("active admin can read and update", async () => {
     const db = userDb("admin-active");

@@ -12,7 +12,7 @@
     "seed:workspace-owner": "node scripts/seed-workspace-owner.mjs",
     "seed:demo": "node scripts/seed-demo.mjs",
     "dev:demo": "node scripts/generate-editorial-manifest.mjs && next dev",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-secure-desk-rules \"node --test tests/firestore-rules/\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-secure-desk-rules \"node --test 'tests/firestore-rules/*.test.mjs'\""
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",
