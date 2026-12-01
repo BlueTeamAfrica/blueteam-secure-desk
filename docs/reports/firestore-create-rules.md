@@ -6,7 +6,7 @@ Date: 2026-12-01. Branch `fix/firestore-create-rules` (from main @ 749973a). Not
 
 | Step | Result |
 |---|---|
-| 1. Compare with deployed rules / save `firestore.rules.previous` | **BLOCKED.** The request's "DEPLOYED RULES" section still says `<paste here>`, so no deployed text was supplied. I didn't create `firestore.rules.previous`. Rolling back to a guess would be worse than having no rollback. |
+| 1. Compare with deployed rules / save `firestore.rules.previous` | **Done.** The console text you pasted is **byte-identical** to `firestore.rules` on main @ 749973a (`diff` exit 0, also with `-w`). It's saved as `firestore.rules.previous`. Rollback: `cp firestore.rules.previous firestore.rules && firebase deploy --only firestore:rules --project sudanfcts-reporting` (or deploy from main, which has the same text). |
 | 2. New create rule | Done (`firestore.rules`). Only the `create` line of `/submissions/{doc}` changed. read/update/delete and every other match are unchanged. |
 | 3. Emulator tests | Written (`tests/firestore-rules/submissions.test.mjs`, `npm run test:rules`). **NOT RUN:** there's no Java on this machine (`Could not spawn java -version`), and auto mode blocked downloading a JRE. The test file passes `node --check` and ESLint. |
 | 4. Deploy command | `firebase deploy --only firestore:rules --project sudanfcts-reporting`. Run it only after steps 1 and 3 are green. |
@@ -69,14 +69,14 @@ To run: install a JDK (11+, e.g. `sudo apt install openjdk-21-jre-headless`), th
 
 ## Decisions for you
 
-1. Paste the deployed rules text. Then I'll diff it and add `firestore.rules.previous`.
+1. (Resolved: the deployed text was supplied, it's identical to main, and it's saved as `firestore.rules.previous`.)
 2. Limits: 100 attachments and 500-char profile strings are my choices, because the app has no limits. Better: add matching limits in the app later (separate task) so the app refuses before the server does.
 3. Flooding: this rule stops forged and oversized documents, but anyone with the API key (it ships in the APK) can still create valid-looking submissions. Only auth or App Check can fix that.
 
 ## Not verified
 
 - Emulator run (no Java).
-- Deployed rules text (not supplied).
+- That the console text is what's live right now. It was copied by you from the console, not read by me.
 - Rule compilation by the Firebase server. Not tried, because that means contacting production; the emulator run will compile it locally.
 
 ## Earlier finding kept: Supabase `report-attachments`
