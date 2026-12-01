@@ -24,9 +24,46 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Reporter submissions
+    // Reporter submissions: create is field validation only. The reporter app has no
+    // Firebase Auth (unauthenticated REST create with the API key), so no auth check here.
+    // Field list = secure-reporter-app src/lib/submissions.ts (same in build 1.0.0 (2) / ec1dca4
+    // and release/reporter-build). Changing that payload requires changing this rule first.
+    function submissionFields() {
+      return ['clientSubmissionId', 'attemptId', 'itemId', 'workflowStatus',
+              'encryptedPayload', 'attachments', 'uploadedAt', 'createdAt', 'updatedAt',
+              'payloadVersion', 'status', 'processingStatus', 'reviewedAt', 'reviewerNote',
+              'reporterName', 'reporterRegion', 'reporterPhone', 'reporterAlias'];
+    }
+
+    function boundedString(v, min, max) {
+      return v is string && v.size() >= min && v.size() <= max;
+    }
+
+    function isValidNewSubmission(d) {
+      return d.keys().hasOnly(submissionFields())
+        && d.keys().hasAll(submissionFields())
+        && boundedString(d.clientSubmissionId, 1, 128)
+        && boundedString(d.attemptId, 1, 128)
+        && boundedString(d.itemId, 1, 128)
+        && d.workflowStatus in ['draft', 'ready', 'queued']
+        && boundedString(d.encryptedPayload, 1, 1000000)
+        && d.attachments is list && d.attachments.size() <= 100
+        && d.uploadedAt is timestamp
+        && boundedString(d.createdAt, 1, 64)
+        && boundedString(d.updatedAt, 1, 64)
+        && d.payloadVersion == 2
+        && d.status == 'received'
+        && d.processingStatus == 'new'
+        && d.reviewedAt == null
+        && d.reviewerNote == ''
+        && boundedString(d.reporterName, 1, 500)
+        && boundedString(d.reporterRegion, 0, 500)
+        && boundedString(d.reporterPhone, 0, 500)
+        && boundedString(d.reporterAlias, 0, 500);
+    }
+
     match /submissions/{doc} {
-      allow create: if true;          // reporters can submit
+      allow create: if isValidNewSubmission(request.resource.data);
       allow read, update: if isAdmin(); // only admins can read/update
       allow delete: if false;          // no deletion from client
     }
